@@ -16,7 +16,7 @@ instalar_navegador()
 st.title("Gerador de Relatório Consolidado - ANS")
 st.write("Digite o Registro ANS ou Nome da Operadora para gerar o relatório completo (4 páginas de 2 painéis).")
 
-registro = st.text_input("Registro ANS ou Nome da Operadora:", placeholder="Ex: 343889")
+registro = st.text_input("Registro ANS ou Nome da Operadora:", placeholder="Ex: 326305")
 
 URL_PAINEL_1 = "https://app.powerbi.com/view?r=eyJrIjoiNTdmZTY1OWEtYmY5ZC00M2NjLTkyN2YtOTQ4NjA5NTZlMTZkIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
 URL_PAINEL_2 = "https://app.powerbi.com/view?r=eyJrIjoiM2EyNGY3OGItNWZmYy00ZTJkLWI5YjAtMWU3OTFlZWNmNTYxIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
@@ -78,6 +78,9 @@ def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fall
     page.mouse.click(680, 25)
     page.wait_for_timeout(6000)
 
+def formatar_br(numero_int):
+    return f"{numero_int:,}".replace(",", ".")
+
 def extrair_dados_pag4_painel1(page, registro_fallback):
     ano_corrente = str(datetime.now().year)
     
@@ -89,44 +92,68 @@ def extrair_dados_pag4_painel1(page, registro_fallback):
     except Exception:
         pass
 
-    valores_cards = []
+    total_periodo_str = "N/D"
     try:
-        cards = page.locator("svg.card text.value, div.card div.caption, tspan")
-        for i in range(cards.count()):
-            txt = cards.nth(i).inner_text().strip()
-            if re.match(r'^[\d\.]+$', txt):
-                valores_cards.append(txt)
+        cartao_azul = page.locator("div.visualContainer", has_text="Demandas NIP da operadora escolhida").first
+        if cartao_azul.is_visible():
+            textos_cartao = cartao_azul.locator("div.cardItemContainer, div.caption, tspan, text").all_inner_texts()
+            for t in textos_cartao:
+                t_limpo = t.strip()
+                if re.match(r'^[\d\.]+$', t_limpo) and "," not in t_limpo:
+                    total_periodo_str = t_limpo
+                    break
     except Exception:
         pass
 
-    total_periodo = valores_cards[0] if len(valores_cards) >= 1 else "N/D"
-    total_ano = valores_cards[1] if len(valores_cards) >= 2 else "N/D"
-
     periodo_ini, periodo_fim = "N/D", "N/D"
+    total_ano_str = "N/D"
+    
     try:
-        slicers_texto = page.locator("div.slicer-restatement").all_inner_texts()
-        datas_encontradas = []
-        for s in slicers_texto:
-            matches = re.findall(r'(?:[a-zA-Z]{3}/\d{4}|\d{2}/\d{4}|\b20\d{2}\b)', s)
-            datas_encontradas.extend(matches)
-        
-        if len(datas_encontradas) >= 2:
-            periodo_ini, periodo_fim = datas_encontradas[0], datas_encontradas[-1]
-        else:
-            eixo_x = page.locator("svg.cartesianChart g.x.axis text").all_inner_texts()
-            eixo_limpo = [e.strip() for e in eixo_x if e.strip()]
-            if len(eixo_limpo) >= 2:
-                periodo_ini, periodo_fim = eixo_limpo[0], eixo_limpo[-1]
+        grafico = page.locator("div.visualContainer", has_text="Quantitativo de Demandas NIP da Operadora").first
+        if grafico.is_visible():
+            todos_textos_svg = grafico.locator("svg text").all_inner_texts()
+            todos_textos_svg = [t.strip() for t in todos_textos_svg if t.strip()]
+            
+            meses_validos = {"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"}
+            meses_encontrados = [t for t in todos_textos_svg if t.lower() in meses_validos]
+            anos_encontrados = [t for t in todos_textos_svg if re.match(r'^20\d{2}$', t)]
+            
+            if meses_encontrados and anos_encontrados:
+                periodo_ini = f"{meses_encontrados[0]}/{anos_encontrados[0]}"
+                periodo_fim = f"{meses_encontrados[-1]}/{anos_encontrados[-1]}"
+            
+            qtd_meses_ano_corrente = 0
+            if anos_encontrados and anos_encontrados[-1] == ano_corrente and meses_encontrados:
+                for m in reversed(meses_encontrados):
+                    qtd_meses_ano_corrente += 1
+                    if m.lower() == "jan":
+                        break
+            
+            rotulos_pontos = grafico.locator("svg text.label").all_inner_texts()
+            valores_linha_azul = []
+            for r in rotulos_pontos:
+                r_limpo = r.strip()
+                if re.match(r'^[\d\.]+$', r_limpo) and "," not in r_limpo:
+                    val_int = int(r_limpo.replace(".", ""))
+                    valores_linha_azul.append(val_int)
+            
+            total_meses_grafico = len(meses_encontrados)
+            if total_meses_grafico > 0 and len(valores_linha_azul) >= total_meses_grafico and qtd_meses_ano_corrente > 0:
+                serie_operadora = valores_linha_azul[:total_meses_grafico]
+                soma_2026 = sum(serie_operadora[-qtd_meses_ano_corrente:])
+                total_ano_str = formatar_br(soma_2026)
+                
+                if total_periodo_str == "N/D":
+                    total_periodo_str = formatar_br(sum(serie_operadora))
     except Exception:
         pass
 
     sintese = (
-        f"Síntese do período: A {nome_op} registrou {total_periodo} demandas NIP "
+        f"Síntese do período: A {nome_op} registrou {total_periodo_str} demandas NIP "
         f"no período entre {periodo_ini} e {periodo_fim}. "
-        f"No ano de {ano_corrente} foram registradas {total_ano} demandas NIP."
+        f"No ano de {ano_corrente} foram registradas {total_ano_str} demandas NIP."
     )
     return sintese
-
 if st.button("Gerar Relatório PDF Completo", type="primary"):
     if not registro.strip():
         st.warning("Por favor, digite o registro ou nome da operadora.")
@@ -140,7 +167,6 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
                 context = browser.new_context(viewport={"width": 1366, "height": 768}, locale="pt-BR")
                 page = context.new_page()
                 
-                # PAINEL 1
                 status_text.info("1/4 - Abrindo Painel 1 (Demandas NIP) e indo para a Página 3...")
                 page.goto(URL_PAINEL_1, timeout=60000)
                 page.wait_for_timeout(9000)
@@ -150,7 +176,7 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
                 img_p1_pag3 = "p1_pag3.png"
                 page.screenshot(path=img_p1_pag3, full_page=True)
                 
-                status_text.info("2/4 - Capturando Página 4 e extraindo números para a síntese...")
+                status_text.info("2/4 - Capturando Página 4 e somando os indicadores para a síntese...")
                 ir_para_pagina(page, 3, 4)
                 filtrar_operadora(page, termo, indice_dropdown=0, fallback_x=260, fallback_y=175, multiselect_painel2=False)
                 
@@ -159,7 +185,6 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
                 img_p1_pag4 = "p1_pag4.png"
                 page.screenshot(path=img_p1_pag4, full_page=True)
                 
-                # PAINEL 2
                 status_text.info("3/4 - Abrindo Painel 2 e navegando até a Página 9 (aguarde)...")
                 page.goto(URL_PAINEL_2, timeout=60000)
                 page.wait_for_timeout(9000)
@@ -181,13 +206,11 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
             
             pdf = FPDF(orientation="L", unit="mm", format="A4")
             
-            # Página 1
             pdf.add_page()
             pdf.set_font("Arial", "B", 11)
             pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 1. Demandas NIP - Visao por UF", ln=True)
             pdf.image(img_p1_pag3, x=10, y=18, w=277)
             
-            # Página 2
             pdf.add_page()
             pdf.set_font("Arial", "B", 11)
             pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 2. Demandas NIP - Historico", ln=True)
@@ -198,13 +221,11 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
             sintese_latin1 = texto_sintese_pag4.encode("latin-1", "replace").decode("latin-1")
             pdf.multi_cell(0, 6, sintese_latin1)
             
-            # Página 3
             pdf.add_page()
             pdf.set_font("Arial", "B", 11)
             pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 3. Resultado, Patrimonio e ROE", ln=True)
             pdf.image(img_p2_pag9, x=10, y=18, w=277)
             
-            # Página 4
             pdf.add_page()
             pdf.set_font("Arial", "B", 11)
             pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 4. Indicadores de Resultado (Sinistralidade)", ln=True)
