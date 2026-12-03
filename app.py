@@ -138,28 +138,33 @@ def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fall
     page.wait_for_timeout(5000)
 
 def filtrar_periodo_painel1(page, plano_p1, indice_fallback=2):
-    # 1. Abre o dropdown de "Período desejado" (índice 2 na Pág 3; índice 1 na Pág 4)
+    # 1. Localiza o container e abre o dropdown de "Período desejado"
     dropdowns = page.locator("div.slicer-dropdown-menu")
     if dropdowns.count() > indice_fallback:
         dropdown_alvo = dropdowns.nth(indice_fallback)
-        dropdown_alvo.click()
     else:
         slicer_periodo = page.locator("div.slicer-container", has_text="Período desejado").first
         dropdown_alvo = slicer_periodo.locator("div.slicer-dropdown-menu").first
-        dropdown_alvo.click()
+    
+    dropdown_alvo.click()
     page.wait_for_timeout(2000)
 
-    # 2. Dá 2 cliques incondicionais em "Select all" / "Selecionar tudo" com 2s de intervalo
-    # (1º clique marca 100% -> 2º clique desmarca 100%)
+    # 2. Clica 1x em "Select all" / "Selecionar tudo" e LÊ o texto da caixinha para decidir se precisa do 2º clique
     sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Select all").first
     if not sel_tudo.is_visible():
         sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
 
     if sel_tudo.is_visible():
         sel_tudo.click()
-        page.wait_for_timeout(2000)
-        sel_tudo.click()
-        page.wait_for_timeout(2000)
+        page.wait_for_timeout(1800)
+        
+        # Lê o texto que ficou escrito na caixinha do dropdown após o 1º clique
+        texto_caixinha = dropdown_alvo.inner_text().strip().lower()
+        
+        # Só dá o 2º clique se o 1º clique tiver marcado tudo ("select all" ou "selecionar tudo")
+        if "select all" in texto_caixinha or "selecionar tudo" in texto_caixinha:
+            sel_tudo.click()
+            page.wait_for_timeout(1800)
 
     # Coordenada exata no meio da lista suspensa aberta
     box_d = dropdown_alvo.bounding_box()
