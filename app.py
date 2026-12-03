@@ -149,25 +149,31 @@ def filtrar_periodo_painel1(page, plano_p1, indice_fallback=2):
         dropdown_alvo.click()
     page.wait_for_timeout(2000)
 
-    # 2. Dá 2 cliques em "Select all" / "Selecionar tudo" (já comprovado que deixa o filtro zerado em "Todos")
+    # 2. Garante que a lista fique 100% desmarcada antes de selecionar os meses
     sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Select all").first
     if not sel_tudo.is_visible():
         sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
-    if not sel_tudo.is_visible():
-        sel_tudo = page.locator("span.slicerText:visible").first
 
     if sel_tudo.is_visible():
+        # Dá o 1º clique (que marca tudo caso esteja parcialmente selecionado)
         sel_tudo.click()
-        page.wait_for_timeout(1200)
-        sel_tudo.click()
-        page.wait_for_timeout(1500)
+        page.wait_for_timeout(1800)
+        
+        # Verifica se "Selecionar tudo" ficou marcado; se sim, clica novamente para desmarcar 100%
+        checkbox = sel_tudo.locator("div.slicerCheckbox, span.glyphicon-check").first
+        classe_cb = (checkbox.get_attribute("class") or "") if checkbox.is_visible() else ""
+        aria_cb = (sel_tudo.get_attribute("aria-selected") or sel_tudo.get_attribute("aria-checked") or "")
+        
+        if "selected" in classe_cb or aria_cb == "true":
+            sel_tudo.click()
+            page.wait_for_timeout(1800)
 
-    # Coordenada exata no meio da lista suspensa aberta (logo abaixo da caixinha do dropdown)
+    # Coordenada exata no meio da lista suspensa aberta
     box_d = dropdown_alvo.bounding_box()
     lista_x = (box_d["x"] + 60) if box_d else 900
     lista_y = (box_d["y"] + 85) if box_d else 290
 
-    # 3. Rola a lista para baixo e marca os anos/meses do plano
+    # 3. Rola a lista para baixo e marca apenas os anos/meses do plano
     for ano, meses_ou_flag in plano_p1.items():
         item_ano = page.locator("span.slicerText:visible", has_text=ano).first
         for _ in range(25):
@@ -185,14 +191,12 @@ def filtrar_periodo_painel1(page, plano_p1, indice_fallback=2):
             item_ano.click()
             page.wait_for_timeout(800)
         else:
-            # Expande o ano clicando na setinha ">" bem à esquerda do texto do ano
+            # Expande o ano clicando na setinha ">" 28px à esquerda do texto do ano
             box_a = item_ano.bounding_box()
             if box_a:
-                # A setinha ">" fica ~28 pixels à esquerda do texto do ano
                 page.mouse.click(box_a["x"] - 28, box_a["y"] + box_a["height"] / 2)
                 page.wait_for_timeout(1200)
 
-            # Rola um pouco para baixo para garantir que os meses abertos fiquem visíveis
             page.mouse.move(lista_x, lista_y)
             page.mouse.wheel(0, 180)
             page.wait_for_timeout(500)
