@@ -82,8 +82,6 @@ def formatar_br(numero_int):
     return f"{numero_int:,}".replace(",", ".")
 
 def extrair_dados_pag4_painel1(page, registro_fallback):
-    ano_corrente = str(datetime.now().year)
-    
     # 1. Nome da Operadora selecionada
     nome_op = registro_fallback
     try:
@@ -93,36 +91,25 @@ def extrair_dados_pag4_painel1(page, registro_fallback):
     except Exception:
         pass
 
-    # 2. Captura todos os textos da página e os rótulos numéricos do gráfico SVG
+    # 2. Captura todos os textos visíveis da página
     todos_textos_pagina = []
-    textos_svg_grafico = []
-
     for frame in page.frames:
         try:
-            res = frame.evaluate(r"""() => {
-                const todos = [];
+            textos = frame.evaluate(r"""() => {
+                const lista = [];
                 const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
                 let node;
                 while ((node = walker.nextNode())) {
                     const t = (node.nodeValue || '').trim();
-                    if (t) todos.push(t);
+                    if (t) lista.push(t);
                 }
-
-                // Captura apenas os rótulos de dados desenhados dentro dos gráficos SVG
-                const svgNums = [];
-                document.querySelectorAll('svg.cartesianChart text.label, svg.lineChart text.label, svg g.labelGraphicsContext text, svg text.label').forEach(el => {
-                    const t = (el.textContent || '').trim();
-                    if (t) svgNums.push(t);
-                });
-
-                return { todos, svgNums };
+                return lista;
             }""")
-            todos_textos_pagina.extend(res["todos"])
-            textos_svg_grafico.extend(res["svgNums"])
+            todos_textos_pagina.extend(textos)
         except Exception:
             pass
 
-    # 3. Extrai dinamicamente os meses e anos que estiverem no eixo X do gráfico
+    # 3. Extrai dinamicamente os meses e anos que estiverem no eixo X
     meses_validos = {"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"}
     meses_eixo = []
     anos_eixo = []
@@ -138,50 +125,25 @@ def extrair_dados_pag4_painel1(page, registro_fallback):
     periodo_ini = f"{meses_eixo[0]}/{anos_eixo[0]}" if (meses_eixo and anos_eixo) else "0"
     periodo_fim = f"{meses_eixo[-1]}/{anos_eixo[-1]}" if (meses_eixo and anos_eixo) else "0"
 
-    # 4. Total de Demandas NIP no período (Cartão Azul = primeiro número inteiro antes dos cartões Verde/Laranja)
+    # 4. Extrai Total do Período (inteiro) e Média Mensal (decimal) do Cartão Azul
     anos_set = set(anos_eixo)
-    total_periodo_val = 0
+    total_periodo_str = "0"
+    media_mensal_str = "0,0"
+
     for t in todos_textos_pagina:
-        if re.match(r'^[\d\.]+$', t) and "," not in t and t not in anos_set:
-            total_periodo_val = int(t.replace(".", ""))
+        # Primeiro número inteiro (ex: 22.411) = Qtd Total
+        if total_periodo_str == "0" and re.match(r'^[\d\.]+$', t) and "," not in t and t not in anos_set:
+            total_periodo_str = t
+        # Primeiro número decimal com vírgula (ex: 659,1) = Média Mensal do cartão azul
+        elif media_mensal_str == "0,0" and re.match(r'^[\d\.]+,\d+$', t):
+            media_mensal_str = t
+        
+        if total_periodo_str != "0" and media_mensal_str != "0,0":
             break
 
-    # 5. Conta dinamicamente quantos meses do eixo X pertencem ao ano corrente
-    qtd_meses_ano = 0
-    if meses_eixo and anos_eixo and anos_eixo[-1] == ano_corrente:
-        for m in reversed(meses_eixo):
-            qtd_meses_ano += 1
-            if m == "jan":
-                break
-
-    # 6. Extrai todos os pontos inteiros da linha azul (série 1) sem limitar valores
-    total_ano_val = 0
-    qtd_total_meses = len(meses_eixo)
-    pontos_inteiros = []
-
-    for t in textos_svg_grafico:
-        if re.match(r'^[\d\.]+$', t) and "," not in t:
-            pontos_inteiros.append(int(t.replace(".", "")))
-
-    # Fallback caso o seletor específico de label não retorne nada: lê os números da página após os 3 cartões
-    if not pontos_inteiros and total_periodo_val > 0:
-        numeros_pagina = [
-            int(t.replace(".", "")) for t in todos_textos_pagina
-            if re.match(r'^[\d\.]+$', t) and "," not in t and t not in anos_set
-        ]
-        # Pula os 3 totais dos cartões superiores (Azul, Verde e Laranja)
-        if len(numeros_pagina) > 3:
-            pontos_inteiros = numeros_pagina[3:]
-
-    # Pega exatamente a quantidade de pontos correspondente aos meses visíveis no eixo X
-    if qtd_total_meses > 0 and len(pontos_inteiros) >= qtd_total_meses and qtd_meses_ano > 0:
-        serie_linha_azul = pontos_inteiros[:qtd_total_meses]
-        total_ano_val = sum(serie_linha_azul[-qtd_meses_ano:])
-
     sintese = (
-        f"Síntese do período: A {nome_op} registrou {formatar_br(total_periodo_val)} demandas NIP "
-        f"no período entre {periodo_ini} e {periodo_fim}. "
-        f"No ano de {ano_corrente} foram registradas {formatar_br(total_ano_val)} demandas NIP."
+        f"Síntese do período: A {nome_op} registrou {total_periodo_str} demandas NIP "
+        f"no período entre {periodo_ini} e {periodo_fim}, com uma média mensal de {media_mensal_str} demandas."
     )
     return sintese
 
