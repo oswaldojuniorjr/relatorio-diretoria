@@ -138,46 +138,43 @@ def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fall
     page.wait_for_timeout(5000)
 
 def filtrar_periodo_painel1(page, plano_p1, indice_fallback=2):
-    # 1. Localiza o bloco do filtro pelo título exato "Período desejado"
-    slicer_periodo = page.locator("div.slicer-container", has_text="Período desejado").first
-    
-    # Tenta limpar pela borracha no cabeçalho externo antes de abrir
-    visual_externo = page.locator("div.visualContainer, visual-container", has_text="Período desejado").first
-    if visual_externo.is_visible():
-        visual_externo.hover()
-        page.wait_for_timeout(700)
-        borracha = visual_externo.locator("i.clearAll, div.clear-all-btn, button[aria-label*='Limpar'], button[aria-label*='Clear']").first
-        if borracha.is_visible():
-            borracha.click()
-            page.wait_for_timeout(1500)
-
-    # 2. Abre o dropdown de "Período desejado"
-    if slicer_periodo.is_visible():
-        slicer_periodo.locator("div.slicer-dropdown-menu").first.click()
+    # 1. Abre o dropdown de "Período desejado" (índice 2 na Pág 3; índice 1 na Pág 4)
+    dropdowns = page.locator("div.slicer-dropdown-menu")
+    if dropdowns.count() > indice_fallback:
+        dropdown_alvo = dropdowns.nth(indice_fallback)
+        dropdown_alvo.click()
     else:
-        dropdowns = page.locator("div.slicer-dropdown-menu")
-        if dropdowns.count() > indice_fallback:
-            dropdowns.nth(indice_fallback).click()
+        slicer_periodo = page.locator("div.slicer-container", has_text="Período desejado").first
+        dropdown_alvo = slicer_periodo.locator("div.slicer-dropdown-menu").first
+        dropdown_alvo.click()
     page.wait_for_timeout(2000)
 
-    # 3. Se a borracha não limpou antes (ex: borracha interna com menu aberto), clica nela agora
-    borracha_aberta = page.locator("i.clearAll:visible, button[aria-label*='Limpar']:visible, button[aria-label*='Clear']:visible").first
-    if borracha_aberta.is_visible():
-        borracha_aberta.click()
+    # 2. Dá 2 cliques em "Select all" / "Selecionar tudo" para desmarcar tudo
+    sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Select all").first
+    if not sel_tudo.is_visible():
+        sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
+    if not sel_tudo.is_visible():
+        sel_tudo = page.locator("span.slicerText:visible").first
+
+    if sel_tudo.is_visible():
+        sel_tudo.click()
+        page.wait_for_timeout(1200)
+        sel_tudo.click()
         page.wait_for_timeout(1500)
 
-    # 4. Marca os anos/meses do plano
+    # 3. Rola a lista até cada ano do plano e marca as caixinhas entre início e final
+    box_d = dropdown_alvo.bounding_box()
+    scroll_x = (box_d["x"] + 50) if box_d else 450
+    scroll_y = (box_d["y"] + 120) if box_d else 280
+
     for ano, meses_ou_flag in plano_p1.items():
         item_ano = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
-        for _ in range(15):
+        for _ in range(20):
             if item_ano.is_visible():
                 break
-            # Rola a lista aberta (posiciona o mouse sobre a lista aberta abaixo do dropdown)
-            box_slicer = slicer_periodo.bounding_box() if slicer_periodo.is_visible() else None
-            pos_x = (box_slicer["x"] + 60) if box_slicer else 450
-            page.mouse.move(pos_x, 260)
-            page.mouse.wheel(0, 180)
-            page.wait_for_timeout(400)
+            page.mouse.move(scroll_x, scroll_y)
+            page.mouse.wheel(0, 200)
+            page.wait_for_timeout(350)
             item_ano = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
 
         if not item_ano.is_visible():
@@ -187,33 +184,31 @@ def filtrar_periodo_painel1(page, plano_p1, indice_fallback=2):
             item_ano.click()
             page.wait_for_timeout(800)
         else:
-            # Expande o ano se os meses ainda não estiverem visíveis
-            seta_expandir = item_ano.locator("div.expandButton, i.glyphicon-chevron-right").first
-            if seta_expandir.is_visible():
-                seta_expandir.click()
-                page.wait_for_timeout(1000)
+            # Clica na setinha ">" à esquerda do ano para expandir os meses
+            seta_exp = item_ano.locator("div.expandButton, i.glyphicon-chevron-right").first
+            if seta_exp.is_visible():
+                seta_exp.click()
             else:
-                box = item_ano.bounding_box()
-                if box:
-                    page.mouse.click(box["x"] + 12, box["y"] + box["height"] / 2)
-                    page.wait_for_timeout(1000)
+                box_a = item_ano.bounding_box()
+                if box_a:
+                    page.mouse.click(box_a["x"] + 12, box_a["y"] + box_a["height"] / 2)
+            page.wait_for_timeout(1200)
 
             for mes in meses_ou_flag:
                 item_mes = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
-                for _ in range(10):
+                for _ in range(12):
                     if item_mes.is_visible():
                         break
-                    box_slicer = slicer_periodo.bounding_box() if slicer_periodo.is_visible() else None
-                    pos_x = (box_slicer["x"] + 60) if box_slicer else 450
-                    page.mouse.move(pos_x, 260)
-                    page.mouse.wheel(0, 150)
-                    page.wait_for_timeout(400)
+                    page.mouse.move(scroll_x, scroll_y)
+                    page.mouse.wheel(0, 160)
+                    page.wait_for_timeout(350)
                     item_mes = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
 
                 if item_mes.is_visible():
                     item_mes.click()
                     page.wait_for_timeout(600)
 
+    # 4. Fecha o dropdown e aguarda os gráficos atualizarem
     page.mouse.click(680, 25)
     page.wait_for_timeout(5000)
 
