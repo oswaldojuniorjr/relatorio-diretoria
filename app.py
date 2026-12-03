@@ -219,3 +219,31 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
             pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 3. Resultado, Patrimonio e ROE", ln=True)
             pdf.image(img_p2_pag9, x=10, y=18, w=277)
             
+# Página 4 do PDF
+pdf.add_page()
+pdf.set_font("Arial", "B", 11)
+pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 4. Indicadores de Resultado (Sinistralidade)", ln=True)
+pdf.image(img_p2_pag23, x=10, y=18, w=277)
+caminho_pdf = f"Relatorio_Completo_ANS_{termo.replace(' ', '_')}.pdf"
+pdf.output(caminho_pdf)
+status_text.empty()
+st.success("Relatório completo (4 páginas) gerado com sucesso!")
+# Exibe a síntese gerada na tela do Streamlit para conferência imediata
+st.info(texto_sintese_pag4)
+col1, col2 = st.columns(2)
+with col1:
+st.image(img_p1_pag3, caption="Painel 1 - Pág. 3 (Visão por UF)")
+st.image(img_p2_pag9, caption="Painel 2 - Pág. 9 (Resultado e ROE)")
+with col2:
+st.image(img_p1_pag4, caption="Painel 1 - Pág. 4 (Histórico NIP)")
+st.image(img_p2_pag23, caption="Painel 2 - Pág. 23 (Sinistralidade)")
+with open(caminho_pdf, "rb") as f:
+st.download_button(
+label="Baixar Relatório Completo (4 Páginas em PDF)",
+data=f,
+file_name=caminho_pdf,
+mime="application/pdf"
+)
+except Exception as e:
+status_text.empty()
+st.error(f"Erro durante a execução: {e}")
