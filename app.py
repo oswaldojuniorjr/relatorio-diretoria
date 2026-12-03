@@ -227,11 +227,11 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
 
             with open(caminho_pdf, "rb") as f:
                 st.download_button(
-label="Baixar Relatório Completo (4 Páginas em PDF)",
-data=f,
-file_name=caminho_pdf,
-mime="application/pdf"
-)
-except Exception as e:
-status_text.empty()
-st.error(f"Erro durante a execução: {e}")
+                    label="Baixar Relatório Completo (4 Páginas em PDF)",
+                    data=f,
+                    file_name=caminho_pdf,
+                    mime="application/pdf"
+                )
+        except Exception as e:
+            status_text.empty()
+            st.error(f"Erro durante a execução: {e}")
