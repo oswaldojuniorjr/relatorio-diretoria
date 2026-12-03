@@ -12,7 +12,7 @@ def instalar_navegador():
 instalar_navegador()
 
 st.title("Gerador de Relatório Consolidado - ANS")
-st.write("Digite o Registro ANS ou Nome da Operadora para gerar o relatório completo (4 páginas de 2 painéis).")
+st.write("Digite o Registro ANS")
 
 registro = st.text_input("Registro ANS ou Nome da Operadora:", placeholder="Ex: 326305")
 
@@ -28,25 +28,30 @@ def ir_para_pagina(page, pagina_atual, pagina_destino):
         else:
             page.mouse.click(746, 748)
         page.wait_for_timeout(2000)
-    # Aguarda a página destino estabilizar
     page.wait_for_timeout(3000)
 
-def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fallback_y=175):
-    # 1. Tenta localizar o container do slicer pelo título "Operadora" e clicar no dropdown dele
+def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fallback_y=175, desmarcar_tudo=False):
+    # 1. Abre o dropdown de "Operadora"
     slicer_operadora = page.locator("div.slicer-container", has_text="Operadora").first
     if slicer_operadora.is_visible():
         dropdown = slicer_operadora.locator("div.slicer-dropdown-menu").first
         dropdown.click()
     else:
-        # Fallback pelo índice do dropdown na página ou coordenada exata
         dropdowns = page.locator("div.slicer-dropdown-menu")
         if dropdowns.count() > indice_dropdown:
             dropdowns.nth(indice_dropdown).click()
         else:
             page.mouse.click(fallback_x, fallback_y)
     page.wait_for_timeout(2000)
+
+    # 2. Se for múltipla seleção (Painel 2), clica em "Selecionar tudo" para desmarcar todos primeiro
+    if desmarcar_tudo:
+        selecionar_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
+        if selecionar_tudo.is_visible():
+            selecionar_tudo.click()
+            page.wait_for_timeout(1500)
     
-    # 2. Localiza a caixa de pesquisa que abre dentro do dropdown ativo e digita o termo
+    # 3. Digita o termo na caixa de pesquisa
     caixa_busca = page.locator("input.searchInput:visible").first
     if caixa_busca.is_visible():
         caixa_busca.click()
@@ -58,17 +63,16 @@ def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fall
         
     page.wait_for_timeout(2500)
         
-    # 3. Clica no item filtrado que contém o termo buscado
+    # 4. Marca a operadora encontrada na lista
     item_filtrado = page.locator("div.slicerItemContainer:visible", has_text=termo_busca).first
     if item_filtrado.is_visible():
         item_filtrado.click()
     else:
-        # Fallback: pressiona seta para baixo e Enter
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
     page.wait_for_timeout(1000)
     
-    # 4. Fecha o dropdown clicando fora (no topo da tela) e aguarda os gráficos atualizarem
+    # 5. Fecha o dropdown clicando no topo da tela e aguarda os gráficos atualizarem
     page.mouse.click(680, 25)
     page.wait_for_timeout(6000)
 
@@ -85,40 +89,38 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
                 page = browser.new_page(viewport={"width": 1366, "height": 768})
                 
                 # ==========================================
-                # PAINEL 1: DEMANDAS NIP (Páginas 3 e 4)
+                # PAINEL 1: DEMANDAS NIP (Seleção única)
                 # ==========================================
                 status_text.info("1/4 - Abrindo Painel 1 (Demandas NIP) e indo para a Página 3...")
                 page.goto(URL_PAINEL_1, timeout=60000)
                 page.wait_for_timeout(9000)
                 
                 ir_para_pagina(page, 1, 3)
-                filtrar_operadora(page, termo, indice_dropdown=0, fallback_x=260, fallback_y=175)
+                filtrar_operadora(page, termo, indice_dropdown=0, fallback_x=260, fallback_y=175, desmarcar_tudo=False)
                 img_p1_pag3 = "p1_pag3.png"
                 page.screenshot(path=img_p1_pag3, full_page=True)
                 
                 status_text.info("2/4 - Capturando Página 4 do Painel 1...")
                 ir_para_pagina(page, 3, 4)
-                filtrar_operadora(page, termo, indice_dropdown=0, fallback_x=260, fallback_y=175)
+                filtrar_operadora(page, termo, indice_dropdown=0, fallback_x=260, fallback_y=175, desmarcar_tudo=False)
                 img_p1_pag4 = "p1_pag4.png"
                 page.screenshot(path=img_p1_pag4, full_page=True)
                 
                 # ==========================================
-                # PAINEL 2: ECONÔMICO-FINANCEIRO (Págs 9 e 23)
+                # PAINEL 2: ECONÔMICO-FINANCEIRO (Múltipla seleção -> desmarcar_tudo=True)
                 # ==========================================
                 status_text.info("3/4 - Abrindo Painel 2 e navegando até a Página 9 (aguarde)...")
                 page.goto(URL_PAINEL_2, timeout=60000)
                 page.wait_for_timeout(9000)
                 
                 ir_para_pagina(page, 2, 9)
-                # Na página 9, "Operadora" é o 2º dropdown (índice 1)
-                filtrar_operadora(page, termo, indice_dropdown=1, fallback_x=435, fallback_y=175)
+                filtrar_operadora(page, termo, indice_dropdown=1, fallback_x=435, fallback_y=175, desmarcar_tudo=True)
                 img_p2_pag9 = "p2_pag9.png"
                 page.screenshot(path=img_p2_pag9, full_page=True)
                 
                 status_text.info("4/4 - Navegando até a Página 23 do Painel 2 (aguarde)...")
                 ir_para_pagina(page, 9, 23)
-                # Na página 23, "Operadora" é o 3º dropdown (índice 2)
-                filtrar_operadora(page, termo, indice_dropdown=2, fallback_x=545, fallback_y=175)
+                filtrar_operadora(page, termo, indice_dropdown=2, fallback_x=545, fallback_y=175, desmarcar_tudo=True)
                 img_p2_pag23 = "p2_pag23.png"
                 page.screenshot(path=img_p2_pag23, full_page=True)
                 
@@ -148,7 +150,6 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
             status_text.empty()
             st.success("Relatório completo (4 páginas) gerado com sucesso!")
             
-            # Exibe prévias em grade 2x2
             col1, col2 = st.columns(2)
             with col1:
                 st.image(img_p1_pag3, caption="Painel 1 - Pág. 3 (Visão por UF)")
