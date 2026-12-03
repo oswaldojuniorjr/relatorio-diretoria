@@ -79,27 +79,17 @@ def ir_para_pagina(page, pagina_atual, pagina_destino):
         page.wait_for_timeout(1800)
     page.wait_for_timeout(3000)
 
-def limpar_filtro_aberto(page):
-    # Tenta clicar na borracha (Clear selections) no cabeçalho do filtro
-    borracha = page.locator("i.clearAll, div.clear-all-btn, button[aria-label*='Limpar'], button[aria-label*='Clear']").first
-    if borracha.is_visible():
-        borracha.click()
-        page.wait_for_timeout(1500)
-        return
-
-    # Se não houver borracha visível, verifica se existe "Select all" / "Selecionar tudo" marcado na lista
-    sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Select all").first
-    if not sel_tudo.is_visible():
-        sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
-    
-    if sel_tudo.is_visible():
-        # Clica 1x (se estiver parcialmente marcado, marca tudo) e se continuar marcado, clica de novo para desmarcar tudo
-        sel_tudo.click()
-        page.wait_for_timeout(1000)
-        checkbox = sel_tudo.locator("div.slicerCheckbox, span.glyphicon-check").first
-        if checkbox.is_visible() and "selected" in (checkbox.get_attribute("class") or ""):
-            sel_tudo.click()
-            page.wait_for_timeout(1000)
+def limpar_filtro_via_borracha_ou_select_all(page, slicer_visual):
+    # 1. Tenta passar o mouse no bloco inteiro do filtro (visualContainer) e clicar na borracha
+    if slicer_visual.is_visible():
+        slicer_visual.hover()
+        page.wait_for_timeout(700)
+        borracha = slicer_visual.locator("i.clearAll, div.clear-all-btn, button[aria-label*='Limpar'], button[aria-label*='Clear']").first
+        if borracha.is_visible():
+            borracha.click()
+            page.wait_for_timeout(1500)
+            return True
+    return False
 
 def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fallback_y=175, multiselect_painel2=False):
     slicer_operadora = page.locator("div.slicer-container", has_text="Operadora").first
@@ -148,28 +138,36 @@ def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fall
     page.wait_for_timeout(5000)
 
 def filtrar_periodo_painel1(page, plano_p1):
-    slicer_periodo = page.locator("div.slicer-container", has_text="Período desejado").first
-    if not slicer_periodo.is_visible():
-        # Fallback pela coordenada exata do filtro "Período desejado" (ao lado de Operadora)
-        page.mouse.click(440, 175)
+    # Localiza o visual pelo título "Período desejado"
+    visual_periodo = page.locator("div.visualContainer, visual-container", has_text="Período desejado").first
+    limpou = limpar_filtro_via_borracha_ou_select_all(page, visual_periodo)
+
+    # Abre o 2º dropdown da página (índice 1 = Período desejado; índice 0 = Operadora)
+    dropdowns = page.locator("div.slicer-dropdown-menu")
+    if dropdowns.count() > 1:
+        dropdowns.nth(1).click()
     else:
-        dropdown = slicer_periodo.locator("div.slicer-dropdown-menu").first
-        dropdown.click()
+        page.mouse.click(385, 155)
     page.wait_for_timeout(2000)
 
-    # Limpa todas as seleções com o dropdown já aberto
-    limpar_filtro_aberto(page)
-
-    for ano, meses_ou_flag in plano_p1.items():
-        # Usa a caixa de pesquisa (lupa) se estiver disponível para ir direto ao Ano
-        caixa_busca = page.locator("input.searchInput:visible").first
-        if caixa_busca.is_visible():
-            caixa_busca.click()
-            caixa_busca.fill("")
-            caixa_busca.type(ano, delay=100)
+    # Se a borracha não estava visível antes, tenta clicar na borracha agora com o filtro aberto
+    if not limpou:
+        borracha = page.locator("i.clearAll:visible, button[aria-label*='Limpar']:visible, button[aria-label*='Clear']:visible").first
+        if borracha.is_visible():
+            borracha.click()
             page.wait_for_timeout(1500)
 
-        item_ano = page.locator("div.slicerItemContainer:visible", has_text=ano).first
+    for ano, meses_ou_flag in plano_p1.items():
+        # Procura o Ano visível na lista (rolando para baixo se necessário)
+        item_ano = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
+        for _ in range(15):
+            if item_ano.is_visible():
+                break
+            page.mouse.move(385, 250)
+            page.mouse.wheel(0, 180)
+            page.wait_for_timeout(400)
+            item_ano = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
+
         if not item_ano.is_visible():
             continue
 
@@ -177,7 +175,7 @@ def filtrar_periodo_painel1(page, plano_p1):
             item_ano.click()
             page.wait_for_timeout(800)
         else:
-            # Expande o ano clicando na setinha à esquerda do texto do ano
+            # Expande a setinha à esquerda do ano
             seta_expandir = item_ano.locator("div.expandButton, i.glyphicon-chevron-right").first
             if seta_expandir.is_visible():
                 seta_expandir.click()
@@ -185,15 +183,15 @@ def filtrar_periodo_painel1(page, plano_p1):
             else:
                 box = item_ano.bounding_box()
                 if box:
-                    page.mouse.click(box["x"] + 10, box["y"] + box["height"] / 2)
+                    page.mouse.click(box["x"] + 12, box["y"] + box["height"] / 2)
                     page.wait_for_timeout(1000)
 
             for mes in meses_ou_flag:
                 item_mes = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
-                for _ in range(8):
+                for _ in range(10):
                     if item_mes.is_visible():
                         break
-                    page.mouse.move(440, 270)
+                    page.mouse.move(385, 250)
                     page.mouse.wheel(0, 150)
                     page.wait_for_timeout(400)
                     item_mes = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
@@ -206,39 +204,35 @@ def filtrar_periodo_painel1(page, plano_p1):
     page.wait_for_timeout(5000)
 
 def filtrar_trimestre_painel2(page, trimestres_p2):
-    slicer_trim = page.locator("div.slicer-container", has_text="Trimestre").first
-    if not slicer_trim.is_visible():
-        # Fallback pela coordenada do 1º dropdown da Página 9 ("Trimestre")
-        page.mouse.click(260, 175)
+    # Na Página 9 do Painel 2, "Trimestre" é o 1º dropdown da esquerda (índice 0)
+    dropdowns = page.locator("div.slicer-dropdown-menu")
+    if dropdowns.count() > 0:
+        dropdowns.nth(0).click()
     else:
-        dropdown = slicer_trim.locator("div.slicer-dropdown-menu").first
-        dropdown.click()
+        page.mouse.click(260, 155)
     page.wait_for_timeout(2000)
 
-    # Limpa os trimestres padrão usando a mesma regra que funcionou no filtro de Operadora
+    # Desmarca todos os trimestres usando "Select all" / "Selecionar tudo" (2 cliques: marca tudo -> desmarca tudo)
     sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Select all").first
     if not sel_tudo.is_visible():
         sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
+    if not sel_tudo.is_visible():
+        sel_tudo = page.locator("span.slicerText:visible").first
+
     if sel_tudo.is_visible():
         sel_tudo.click()
+        page.wait_for_timeout(1000)
+        sel_tudo.click()
         page.wait_for_timeout(1200)
-        # Se o primeiro clique marcou tudo (em vez de desmarcar), clica uma segunda vez para desmarcar tudo
-        limpar_filtro_aberto(page)
 
+    # Marca cada trimestre do intervalo convertido
     for trim in trimestres_p2:
-        caixa_busca = page.locator("input.searchInput:visible").first
-        if caixa_busca.is_visible():
-            caixa_busca.click()
-            caixa_busca.fill("")
-            caixa_busca.type(trim, delay=80)
-            page.wait_for_timeout(1200)
-
         item_trim = page.locator("div.slicerItemContainer:visible", has_text=trim).first
-        for _ in range(15):
+        for _ in range(18):
             if item_trim.is_visible():
                 break
-            page.mouse.move(260, 270)
-            page.mouse.wheel(0, -180)
+            page.mouse.move(260, 250)
+            page.mouse.wheel(0, 180)
             page.wait_for_timeout(400)
             item_trim = page.locator("div.slicerItemContainer:visible", has_text=trim).first
 
