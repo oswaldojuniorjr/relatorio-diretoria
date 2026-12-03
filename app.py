@@ -81,50 +81,43 @@ def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fall
 def extrair_dados_pag4_painel1(page, registro_fallback):
     ano_corrente = str(datetime.now().year)
     
-    # 1. Lê o nome completo da operadora selecionada no filtro
     nome_op = registro_fallback
     try:
         texto_filtro = page.locator("div.slicer-restatement").first.inner_text().strip()
         if texto_filtro and texto_filtro.lower() not in ["todas", "all", "0 - todas"]:
             nome_op = texto_filtro
-    except:
+    except Exception:
         pass
 
-    # 2. Lê os valores numéricos dos cartões (cards) da Página 4
     valores_cards = []
     try:
         cards = page.locator("svg.card text.value, div.card div.caption, tspan")
         for i in range(cards.count()):
             txt = cards.nth(i).inner_text().strip()
-            # Captura números formatados como demandas (ex: 12.345 ou 0)
             if re.match(r'^[\d\.]+$', txt):
                 valores_cards.append(txt)
-    except:
+    except Exception:
         pass
 
     total_periodo = valores_cards[0] if len(valores_cards) >= 1 else "N/D"
     total_ano = valores_cards[1] if len(valores_cards) >= 2 else "N/D"
 
-    # 3. Lê o período inicial e final nos filtros de data ou eixo do gráfico
     periodo_ini, periodo_fim = "N/D", "N/D"
     try:
-        # Tenta ler os dropdowns/inputs de período no cabeçalho da página 4
         slicers_texto = page.locator("div.slicer-restatement").all_inner_texts()
         datas_encontradas = []
         for s in slicers_texto:
-            # Procura padrões tipo jan/2023, 01/2023 ou 2023
             matches = re.findall(r'(?:[a-zA-Z]{3}/\d{4}|\d{2}/\d{4}|\b20\d{2}\b)', s)
             datas_encontradas.extend(matches)
         
         if len(datas_encontradas) >= 2:
             periodo_ini, periodo_fim = datas_encontradas[0], datas_encontradas[-1]
         else:
-            # Fallback: lê o primeiro e o último rótulo do eixo X do gráfico de histórico
             eixo_x = page.locator("svg.cartesianChart g.x.axis text").all_inner_texts()
             eixo_limpo = [e.strip() for e in eixo_x if e.strip()]
             if len(eixo_limpo) >= 2:
                 periodo_ini, periodo_fim = eixo_limpo[0], eixo_limpo[-1]
-    except:
+    except Exception:
         pass
 
     sintese = (
@@ -132,7 +125,7 @@ def extrair_dados_pag4_painel1(page, registro_fallback):
         f"no período entre {periodo_ini} e {periodo_fim}. "
         f"No ano de {ano_corrente} foram registradas {total_ano} demandas NIP."
     )
-    return sintese, valores_cards
+    return sintese
 
 if st.button("Gerar Relatório PDF Completo", type="primary"):
     if not registro.strip():
@@ -147,9 +140,7 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
                 context = browser.new_context(viewport={"width": 1366, "height": 768}, locale="pt-BR")
                 page = context.new_page()
                 
-                # ==========================================
-                # PAINEL 1: DEMANDAS NIP
-                # ==========================================
+                # PAINEL 1
                 status_text.info("1/4 - Abrindo Painel 1 (Demandas NIP) e indo para a Página 3...")
                 page.goto(URL_PAINEL_1, timeout=60000)
                 page.wait_for_timeout(9000)
@@ -163,15 +154,12 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
                 ir_para_pagina(page, 3, 4)
                 filtrar_operadora(page, termo, indice_dropdown=0, fallback_x=260, fallback_y=175, multiselect_painel2=False)
                 
-                # Extrai os valores da Página 4 antes de tirar o print
-                texto_sintese_pag4, debug_cards = extrair_dados_pag4_painel1(page, termo)
+                texto_sintese_pag4 = extrair_dados_pag4_painel1(page, termo)
                 
                 img_p1_pag4 = "p1_pag4.png"
                 page.screenshot(path=img_p1_pag4, full_page=True)
                 
-                # ==========================================
-                # PAINEL 2: ECONÔMICO-FINANCEIRO
-                # ==========================================
+                # PAINEL 2
                 status_text.info("3/4 - Abrindo Painel 2 e navegando até a Página 9 (aguarde)...")
                 page.goto(URL_PAINEL_2, timeout=60000)
                 page.wait_for_timeout(9000)
@@ -191,54 +179,54 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
 
             status_text.info("Montando o arquivo PDF consolidado...")
             
-            # --- MONTA O PDF COM AS 4 PÁGINAS ---
             pdf = FPDF(orientation="L", unit="mm", format="A4")
             
-            # Página 1 do PDF
+            # Página 1
             pdf.add_page()
             pdf.set_font("Arial", "B", 11)
             pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 1. Demandas NIP - Visao por UF", ln=True)
             pdf.image(img_p1_pag3, x=10, y=18, w=277)
             
-            # Página 2 do PDF (Imagem ligeiramente ajustada para caber a Síntese abaixo)
+            # Página 2
             pdf.add_page()
             pdf.set_font("Arial", "B", 11)
             pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 2. Demandas NIP - Historico", ln=True)
             pdf.image(img_p1_pag4, x=15, y=17, w=255)
             
-            # Insere o texto da Síntese abaixo da imagem da Página 2
             pdf.set_y(166)
             pdf.set_font("Arial", "", 10)
-            # Converte acentos para latin-1 compatível com fonte padrão do FPDF
             sintese_latin1 = texto_sintese_pag4.encode("latin-1", "replace").decode("latin-1")
             pdf.multi_cell(0, 6, sintese_latin1)
             
-            # Página 3 do PDF
+            # Página 3
             pdf.add_page()
             pdf.set_font("Arial", "B", 11)
             pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 3. Resultado, Patrimonio e ROE", ln=True)
             pdf.image(img_p2_pag9, x=10, y=18, w=277)
             
-# Página 4 do PDF
-pdf.add_page()
-pdf.set_font("Arial", "B", 11)
-pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 4. Indicadores de Resultado (Sinistralidade)", ln=True)
-pdf.image(img_p2_pag23, x=10, y=18, w=277)
-caminho_pdf = f"Relatorio_Completo_ANS_{termo.replace(' ', '_')}.pdf"
-pdf.output(caminho_pdf)
-status_text.empty()
-st.success("Relatório completo (4 páginas) gerado com sucesso!")
-# Exibe a síntese gerada na tela do Streamlit para conferência imediata
-st.info(texto_sintese_pag4)
-col1, col2 = st.columns(2)
-with col1:
-st.image(img_p1_pag3, caption="Painel 1 - Pág. 3 (Visão por UF)")
-st.image(img_p2_pag9, caption="Painel 2 - Pág. 9 (Resultado e ROE)")
-with col2:
-st.image(img_p1_pag4, caption="Painel 1 - Pág. 4 (Histórico NIP)")
-st.image(img_p2_pag23, caption="Painel 2 - Pág. 23 (Sinistralidade)")
-with open(caminho_pdf, "rb") as f:
-st.download_button(
+            # Página 4
+            pdf.add_page()
+            pdf.set_font("Arial", "B", 11)
+            pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 4. Indicadores de Resultado (Sinistralidade)", ln=True)
+            pdf.image(img_p2_pag23, x=10, y=18, w=277)
+            
+            caminho_pdf = f"Relatorio_Completo_ANS_{termo.replace(' ', '_')}.pdf"
+            pdf.output(caminho_pdf)
+
+            status_text.empty()
+            st.success("Relatório completo (4 páginas) gerado com sucesso!")
+            st.info(texto_sintese_pag4)
+            
+            col1, col2 = st.columns(2)
+            with col1:
+                st.image(img_p1_pag3, caption="Painel 1 - Pág. 3 (Visão por UF)")
+                st.image(img_p2_pag9, caption="Painel 2 - Pág. 9 (Resultado e ROE)")
+            with col2:
+                st.image(img_p1_pag4, caption="Painel 1 - Pág. 4 (Histórico NIP)")
+                st.image(img_p2_pag23, caption="Painel 2 - Pág. 23 (Sinistralidade)")
+
+            with open(caminho_pdf, "rb") as f:
+                st.download_button(
 label="Baixar Relatório Completo (4 Páginas em PDF)",
 data=f,
 file_name=caminho_pdf,
