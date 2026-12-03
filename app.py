@@ -93,72 +93,79 @@ def extrair_dados_pag4_painel1(page, registro_fallback):
     except Exception:
         pass
 
-    # 2. Lê todos os textos visíveis na página (cartões + gráfico SVG)
-    todos_textos = []
-    try:
-        elementos = page.locator("svg text, svg tspan, div.caption, div.cardItemContainer")
-        for i in range(elementos.count()):
-            txt = elementos.nth(i).inner_text().strip()
-            if txt:
-                todos_textos.append(txt)
-    except Exception:
-        pass
-
-    # 3. Total de Demandas NIP no período (Cartão Azul = primeiro número inteiro antes dos cartões Verde/Laranja)
-    total_periodo_str = "N/D"
-    total_periodo_int = 0
-    for t in todos_textos:
-        if re.match(r'^[\d\.]+$', t) and "," not in t:
-            val = int(t.replace(".", ""))
-            # Ignora anos (2020..2030) e pega o primeiro total relevante
-            if val < 2020 or val > 2035:
-                total_periodo_str = t
-                total_periodo_int = val
-                break
-
-    # 4. Captura meses e anos do eixo X do gráfico
-    meses_validos = {"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"}
-    meses_encontrados = []
-    anos_encontrados = []
+    # 2. Extrai o Total do Período, Eixo X do Gráfico e Pontos da Linha Azul via DOM
+    dados_grafico = {"total_periodo": "N/D", "meses_eixo": [], "anos_eixo": [], "pontos_azul": []}
     
-    for t in todos_textos:
-        t_low = t.lower()
-        if t_low in meses_validos:
-            meses_encontrados.append(t_low)
-        elif re.match(r'^20\d{2}$', t):
-            if not anos_encontrados or anos_encontrados[-1] != t:
-                anos_encontrados.append(t)
+    for frame in page.frames:
+        try:
+            res = frame.evaluate("""() => {
+                // a) Total do Período (Cartão azul: primeiro número inteiro > 2035 ou < 2000)
+                let totalPeriodo = "N/D";
+                const textosCartao = Array.from(document.querySelectorAll('div.caption, div.cardItemContainer, text, tspan'))
+                    .map(el => (el.textContent || '').trim())
+                    .filter(t => /^[\\d\\.]+$/.test(t) && !t.includes(','));
+                
+                for (const t of textosCartao) {
+                    const num = parseInt(t.replace(/\\./g, ''), 10);
+                    if (num < 2000 || num > 2035) {
+                        totalPeriodo = t;
+                        break;
+                    }
+                }
 
-    periodo_ini, periodo_fim = "N/D", "N/D"
-    if meses_encontrados and anos_encontrados:
-        periodo_ini = f"{meses_encontrados[0]}/{anos_encontrados[0]}"
-        periodo_fim = f"{meses_encontrados[-1]}/{anos_encontrados[-1]}"
+                // b) Eixo X do gráfico (lê os rótulos de meses e anos diretamente do eixo horizontal)
+                const mesesValidos = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+                const textosEixoX = Array.from(document.querySelectorAll('svg g.x.axis text, svg g.axis.x text, svg g.tick text'))
+                    .map(el => (el.textContent || '').trim());
+                
+                const mesesEixo = textosEixoX.filter(t => mesesValidos.includes(t.toLowerCase()));
+                const anosEixo = textosEixoX.filter(t => /^20\\d{2}$/.test(t));
 
-    # 5. Calcula quantos meses existem no ano corrente (2026) no eixo X
-    qtd_meses_ano_corrente = 0
-    if anos_encontrados and anos_encontrados[-1] == ano_corrente and meses_encontrados:
-        for m in reversed(meses_encontrados):
-            qtd_meses_ano_corrente += 1
-            if m == "jan":
+                // c) Pontos numéricos da linha azul (primeira série de rótulos do gráfico)
+                const rotulos = Array.from(document.querySelectorAll('svg text.label, svg g.labelGraphicsContext text'))
+                    .map(el => (el.textContent || '').trim())
+                    .filter(t => /^[\\d\\.]+$/.test(t) && !t.includes(','))
+                    .map(t => parseInt(t.replace(/\\./g, ''), 10));
+
+                return {
+                    total_periodo: totalPeriodo,
+                    meses_eixo: mesesEixo,
+                    anos_eixo: anosEixo,
+                    pontos_azul: rotulos
+                };
+            }""")
+            if res["meses_eixo"] or res["total_periodo"] != "N/D":
+                dados_grafico = res
                 break
+        except Exception:
+            pass
 
-    # 6. Extrai os rótulos dos pontos da linha azul (text.label) e soma os de 2026
+    total_periodo_str = dados_grafico["total_periodo"]
+    meses = dados_grafico["meses_eixo"]
+    anos = dados_grafico["anos_eixo"]
+    pontos = dados_grafico["pontos_azul"]
+
+    # 3. Primeiro período e último período do eixo X
+    periodo_ini, periodo_fim = "N/D", "N/D"
+    if meses and anos:
+        periodo_ini = f"{meses[0].lower()}/{anos[0]}"
+        periodo_fim = f"{meses[-1].lower()}/{anos[-1]}"
+
+    # 4. Somatório dos valores mensais do ano corrente
     total_ano_str = "N/D"
-    try:
-        rotulos = page.locator("svg text.label").all_inner_texts()
-        valores_inteiros = []
-        for r in rotulos:
-            r_limpo = r.strip()
-            if re.match(r'^[\d\.]+$', r_limpo) and "," not in r_limpo:
-                valores_inteiros.append(int(r_limpo.replace(".", "")))
+    if meses and anos and anos[-1] == ano_corrente:
+        # Conta quantos meses pertencem ao último ano (ano corrente) no eixo X
+        qtd_meses_ano_corrente = 0
+        for m in reversed(meses):
+            qtd_meses_ano_corrente += 1
+            if m.lower() == "jan":
+                break
         
-        qtd_total_meses = len(meses_encontrados)
-        if qtd_total_meses > 0 and len(valores_inteiros) >= qtd_total_meses and qtd_meses_ano_corrente > 0:
-            serie_azul = valores_inteiros[:qtd_total_meses]
-            soma_ano = sum(serie_azul[-qtd_meses_ano_corrente:])
-            total_ano_str = formatar_br(soma_ano)
-    except Exception:
-        pass
+        qtd_total_meses = len(meses)
+        if len(pontos) >= qtd_total_meses and qtd_meses_ano_corrente > 0:
+            serie_mensal = pontos[:qtd_total_meses]
+            valores_ano_corrente = serie_mensal[-qtd_meses_ano_corrente:]
+            total_ano_str = formatar_br(sum(valores_ano_corrente))
 
     sintese = (
         f"Síntese do período: A {nome_op} registrou {total_periodo_str} demandas NIP "
