@@ -14,7 +14,7 @@ def instalar_navegador():
 instalar_navegador()
 
 st.title("Gerador de Relatório Consolidado - ANS")
-st.write("Digite o Registro ANS ou")
+st.write("Digite o Registro ANS ou Nome da Operadora para gerar o relatório completo (4 páginas de 2 painéis).")
 
 registro = st.text_input("Registro ANS ou Nome da Operadora:", placeholder="Ex: 343889")
 
