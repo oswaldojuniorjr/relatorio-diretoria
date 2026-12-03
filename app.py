@@ -14,7 +14,7 @@ instalar_navegador()
 st.title("Gerador de Relatório Consolidado - ANS")
 st.write("Digite o Registro ANS ou Nome da Operadora para gerar o relatório completo (4 páginas de 2 painéis).")
 
-registro = st.text_input("Registro ANS ou Nome da Operadora:", placeholder="Ex: 326305")
+registro = st.text_input("Registro ANS ou Nome da Operadora:", placeholder="Ex: 343889")
 
 URL_PAINEL_1 = "https://app.powerbi.com/view?r=eyJrIjoiNTdmZTY1OWEtYmY5ZC00M2NjLTkyN2YtOTQ4NjA5NTZlMTZkIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
 URL_PAINEL_2 = "https://app.powerbi.com/view?r=eyJrIjoiM2EyNGY3OGItNWZmYy00ZTJkLWI5YjAtMWU3OTFlZWNmNTYxIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
@@ -44,15 +44,17 @@ def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fall
             page.mouse.click(fallback_x, fallback_y)
     page.wait_for_timeout(2000)
 
-    # 2. No Painel 2: clica na caixinha "Selecionar tudo" antes de pesquisar
+    # 2. No Painel 2: clica em "Select all" (ou "Selecionar tudo") para desmarcar todas as caixinhas
     if multiselect_painel2:
-        sel_tudo = page.locator("span.slicerText:text-is('Selecionar tudo'), div[title='Selecionar tudo']").first
+        sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Select all").first
+        if not sel_tudo.is_visible():
+            sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
+        if not sel_tudo.is_visible():
+            sel_tudo = page.locator("span.slicerText:visible").first
+            
         if sel_tudo.is_visible():
             sel_tudo.click()
-        else:
-            # Fallback: clica diretamente na posição da caixinha "Selecionar tudo" logo abaixo da busca
-            page.mouse.click(fallback_x - 35, 222)
-        page.wait_for_timeout(1500)
+            page.wait_for_timeout(1500)
     
     # 3. Localiza a caixa de pesquisa e digita o registro/nome da operadora
     caixa_busca = page.locator("input.searchInput:visible").first
@@ -66,7 +68,7 @@ def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fall
         
     page.wait_for_timeout(2500)
         
-    # 4. Seleciona a operadora filtrada
+    # 4. Marca a operadora filtrada
     item_filtrado = page.locator("div.slicerItemContainer:visible", has_text=termo_busca).first
     if item_filtrado.is_visible():
         item_filtrado.click()
@@ -89,7 +91,9 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
         try:
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True)
-                page = browser.new_page(viewport={"width": 1366, "height": 768})
+                # Força o idioma pt-BR para manter padrão visual em português
+                context = browser.new_context(viewport={"width": 1366, "height": 768}, locale="pt-BR")
+                page = context.new_page()
                 
                 # ==========================================
                 # PAINEL 1: DEMANDAS NIP
