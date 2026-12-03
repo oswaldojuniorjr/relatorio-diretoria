@@ -16,7 +16,7 @@ st.write("Digite o Registro ANS ou Nome da Operadora para gerar o relatório das
 
 registro = st.text_input("Registro ANS ou Nome da Operadora:", placeholder="Ex: 326305")
 
-URL_PAINEL = "https://powerbi.com"
+URL_PAINEL = "https://app.powerbi.com/view?r=eyJrIjoiNTdmZTY1OWEtYmY5ZC00M2NjLTkyN2YtOTQ4NjA5NTZlMTZkIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
 
 def avancar_pagina(page):
     # Clica na seta ">" de próxima página na barra inferior do Power BI
