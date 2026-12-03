@@ -84,6 +84,7 @@ def formatar_br(numero_int):
 def extrair_dados_pag4_painel1(page, registro_fallback):
     ano_corrente = str(datetime.now().year)
     
+    # 1. Nome da Operadora selecionada
     nome_op = registro_fallback
     try:
         texto_filtro = page.locator("div.slicer-restatement").first.inner_text().strip()
@@ -92,59 +93,70 @@ def extrair_dados_pag4_painel1(page, registro_fallback):
     except Exception:
         pass
 
-    total_periodo_str = "N/D"
+    # 2. Lê todos os textos visíveis na página (cartões + gráfico SVG)
+    todos_textos = []
     try:
-        cartao_azul = page.locator("div.visualContainer", has_text="Demandas NIP da operadora escolhida").first
-        if cartao_azul.is_visible():
-            textos_cartao = cartao_azul.locator("div.cardItemContainer, div.caption, tspan, text").all_inner_texts()
-            for t in textos_cartao:
-                t_limpo = t.strip()
-                if re.match(r'^[\d\.]+$', t_limpo) and "," not in t_limpo:
-                    total_periodo_str = t_limpo
-                    break
+        elementos = page.locator("svg text, svg tspan, div.caption, div.cardItemContainer")
+        for i in range(elementos.count()):
+            txt = elementos.nth(i).inner_text().strip()
+            if txt:
+                todos_textos.append(txt)
     except Exception:
         pass
 
-    periodo_ini, periodo_fim = "N/D", "N/D"
-    total_ano_str = "N/D"
+    # 3. Total de Demandas NIP no período (Cartão Azul = primeiro número inteiro antes dos cartões Verde/Laranja)
+    total_periodo_str = "N/D"
+    total_periodo_int = 0
+    for t in todos_textos:
+        if re.match(r'^[\d\.]+$', t) and "," not in t:
+            val = int(t.replace(".", ""))
+            # Ignora anos (2020..2030) e pega o primeiro total relevante
+            if val < 2020 or val > 2035:
+                total_periodo_str = t
+                total_periodo_int = val
+                break
+
+    # 4. Captura meses e anos do eixo X do gráfico
+    meses_validos = {"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"}
+    meses_encontrados = []
+    anos_encontrados = []
     
+    for t in todos_textos:
+        t_low = t.lower()
+        if t_low in meses_validos:
+            meses_encontrados.append(t_low)
+        elif re.match(r'^20\d{2}$', t):
+            if not anos_encontrados or anos_encontrados[-1] != t:
+                anos_encontrados.append(t)
+
+    periodo_ini, periodo_fim = "N/D", "N/D"
+    if meses_encontrados and anos_encontrados:
+        periodo_ini = f"{meses_encontrados[0]}/{anos_encontrados[0]}"
+        periodo_fim = f"{meses_encontrados[-1]}/{anos_encontrados[-1]}"
+
+    # 5. Calcula quantos meses existem no ano corrente (2026) no eixo X
+    qtd_meses_ano_corrente = 0
+    if anos_encontrados and anos_encontrados[-1] == ano_corrente and meses_encontrados:
+        for m in reversed(meses_encontrados):
+            qtd_meses_ano_corrente += 1
+            if m == "jan":
+                break
+
+    # 6. Extrai os rótulos dos pontos da linha azul (text.label) e soma os de 2026
+    total_ano_str = "N/D"
     try:
-        grafico = page.locator("div.visualContainer", has_text="Quantitativo de Demandas NIP da Operadora").first
-        if grafico.is_visible():
-            todos_textos_svg = grafico.locator("svg text").all_inner_texts()
-            todos_textos_svg = [t.strip() for t in todos_textos_svg if t.strip()]
-            
-            meses_validos = {"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"}
-            meses_encontrados = [t for t in todos_textos_svg if t.lower() in meses_validos]
-            anos_encontrados = [t for t in todos_textos_svg if re.match(r'^20\d{2}$', t)]
-            
-            if meses_encontrados and anos_encontrados:
-                periodo_ini = f"{meses_encontrados[0]}/{anos_encontrados[0]}"
-                periodo_fim = f"{meses_encontrados[-1]}/{anos_encontrados[-1]}"
-            
-            qtd_meses_ano_corrente = 0
-            if anos_encontrados and anos_encontrados[-1] == ano_corrente and meses_encontrados:
-                for m in reversed(meses_encontrados):
-                    qtd_meses_ano_corrente += 1
-                    if m.lower() == "jan":
-                        break
-            
-            rotulos_pontos = grafico.locator("svg text.label").all_inner_texts()
-            valores_linha_azul = []
-            for r in rotulos_pontos:
-                r_limpo = r.strip()
-                if re.match(r'^[\d\.]+$', r_limpo) and "," not in r_limpo:
-                    val_int = int(r_limpo.replace(".", ""))
-                    valores_linha_azul.append(val_int)
-            
-            total_meses_grafico = len(meses_encontrados)
-            if total_meses_grafico > 0 and len(valores_linha_azul) >= total_meses_grafico and qtd_meses_ano_corrente > 0:
-                serie_operadora = valores_linha_azul[:total_meses_grafico]
-                soma_2026 = sum(serie_operadora[-qtd_meses_ano_corrente:])
-                total_ano_str = formatar_br(soma_2026)
-                
-                if total_periodo_str == "N/D":
-                    total_periodo_str = formatar_br(sum(serie_operadora))
+        rotulos = page.locator("svg text.label").all_inner_texts()
+        valores_inteiros = []
+        for r in rotulos:
+            r_limpo = r.strip()
+            if re.match(r'^[\d\.]+$', r_limpo) and "," not in r_limpo:
+                valores_inteiros.append(int(r_limpo.replace(".", "")))
+        
+        qtd_total_meses = len(meses_encontrados)
+        if qtd_total_meses > 0 and len(valores_inteiros) >= qtd_total_meses and qtd_meses_ano_corrente > 0:
+            serie_azul = valores_inteiros[:qtd_total_meses]
+            soma_ano = sum(serie_azul[-qtd_meses_ano_corrente:])
+            total_ano_str = formatar_br(soma_ano)
     except Exception:
         pass
 
