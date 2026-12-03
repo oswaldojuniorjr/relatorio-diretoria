@@ -137,8 +137,25 @@ def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fall
     page.mouse.click(680, 25)
     page.wait_for_timeout(5000)
 
+def clicar_duas_vezes_select_all(page):
+    for _ in range(2):
+        sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Select all").first
+        if not sel_tudo.is_visible():
+            sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
+        if not sel_tudo.is_visible():
+            sel_tudo = page.locator("span.slicerText:visible").first
+            
+        if sel_tudo.is_visible():
+            # Clica diretamente no quadrado do checkbox (ou no texto do Select all)
+            cb = sel_tudo.locator("div.slicerCheckbox, span.glyphicon").first
+            if cb.is_visible():
+                cb.click()
+            else:
+                sel_tudo.click()
+            page.wait_for_timeout(2500)
+
 def filtrar_periodo_painel1(page, plano_p1, indice_fallback=2):
-    # 1. Localiza e abre o dropdown de "Período desejado"
+    # 1. Abre o dropdown de "Período desejado"
     dropdowns = page.locator("div.slicer-dropdown-menu")
     if dropdowns.count() > indice_fallback:
         dropdown_alvo = dropdowns.nth(indice_fallback)
@@ -149,21 +166,9 @@ def filtrar_periodo_painel1(page, plano_p1, indice_fallback=2):
     dropdown_alvo.click()
     page.wait_for_timeout(2000)
 
-    # 2. Clica 1x em "Select all" / "Selecionar tudo"; se o texto virar "All" / "Todos", dá o 2º clique para zerar 100%
-    sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Select all").first
-    if not sel_tudo.is_visible():
-        sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
+    # 2. Dá os 2 cliques exatos no "Selecionar tudo" (1º marca tudo -> 2º desmarca tudo)
+    clicar_duas_vezes_select_all(page)
 
-    if sel_tudo.is_visible():
-        sel_tudo.click()
-        page.wait_for_timeout(1800)
-        
-        texto_caixinha = dropdown_alvo.inner_text().strip().lower()
-        if texto_caixinha in ["all", "todos", "select all", "selecionar tudo"]:
-            sel_tudo.click()
-            page.wait_for_timeout(1800)
-
-    # Coordenada exata no meio da lista suspensa aberta
     box_d = dropdown_alvo.bounding_box()
     lista_x = (box_d["x"] + 60) if box_d else 900
     lista_y = (box_d["y"] + 85) if box_d else 290
@@ -211,6 +216,43 @@ def filtrar_periodo_painel1(page, plano_p1, indice_fallback=2):
                     page.wait_for_timeout(600)
 
     # 4. Fecha o dropdown e aguarda os gráficos atualizarem
+    page.mouse.click(680, 25)
+    page.wait_for_timeout(5000)
+
+def filtrar_trimestre_painel2(page, trimestres_p2):
+    # 1. Abre o dropdown de "Trimestre" (1º dropdown = índice 0)
+    dropdowns = page.locator("div.slicer-dropdown-menu")
+    if dropdowns.count() > 0:
+        dropdown_alvo = dropdowns.nth(0)
+    else:
+        slicer_trim = page.locator("div.slicer-container", has_text="Trimestre").first
+        dropdown_alvo = slicer_trim.locator("div.slicer-dropdown-menu").first
+
+    dropdown_alvo.click()
+    page.wait_for_timeout(2000)
+
+    # 2. Dá os 2 cliques exatos no "Selecionar tudo" (1º marca tudo -> 2º desmarca tudo)
+    clicar_duas_vezes_select_all(page)
+
+    box_d = dropdown_alvo.bounding_box()
+    lista_x = (box_d["x"] + 60) if box_d else 210
+    lista_y = (box_d["y"] + 85) if box_d else 290
+
+    # 3. Rola a lista para baixo e marca apenas os trimestres convertidos
+    for trim in trimestres_p2:
+        item_trim = page.locator("span.slicerText:visible", has_text=trim).first
+        for _ in range(25):
+            if item_trim.is_visible():
+                break
+            page.mouse.move(lista_x, lista_y)
+            page.mouse.wheel(0, 180)
+            page.wait_for_timeout(300)
+            item_trim = page.locator("span.slicerText:visible", has_text=trim).first
+
+        if item_trim.is_visible():
+            item_trim.click()
+            page.wait_for_timeout(700)
+
     page.mouse.click(680, 25)
     page.wait_for_timeout(5000)
 
