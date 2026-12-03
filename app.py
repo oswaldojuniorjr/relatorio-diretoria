@@ -149,24 +149,17 @@ def filtrar_periodo_painel1(page, plano_p1, indice_fallback=2):
         dropdown_alvo.click()
     page.wait_for_timeout(2000)
 
-    # 2. Garante que a lista fique 100% desmarcada antes de selecionar os meses
+    # 2. Dá 2 cliques incondicionais em "Select all" / "Selecionar tudo" com 2s de intervalo
+    # (1º clique marca 100% -> 2º clique desmarca 100%)
     sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Select all").first
     if not sel_tudo.is_visible():
         sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
 
     if sel_tudo.is_visible():
-        # Dá o 1º clique (que marca tudo caso esteja parcialmente selecionado)
         sel_tudo.click()
-        page.wait_for_timeout(1800)
-        
-        # Verifica se "Selecionar tudo" ficou marcado; se sim, clica novamente para desmarcar 100%
-        checkbox = sel_tudo.locator("div.slicerCheckbox, span.glyphicon-check").first
-        classe_cb = (checkbox.get_attribute("class") or "") if checkbox.is_visible() else ""
-        aria_cb = (sel_tudo.get_attribute("aria-selected") or sel_tudo.get_attribute("aria-checked") or "")
-        
-        if "selected" in classe_cb or aria_cb == "true":
-            sel_tudo.click()
-            page.wait_for_timeout(1800)
+        page.wait_for_timeout(2000)
+        sel_tudo.click()
+        page.wait_for_timeout(2000)
 
     # Coordenada exata no meio da lista suspensa aberta
     box_d = dropdown_alvo.bounding_box()
