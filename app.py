@@ -138,7 +138,7 @@ def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fall
     page.wait_for_timeout(5000)
 
 def filtrar_periodo_painel1(page, plano_p1, indice_fallback=2):
-    # 1. Localiza o container e abre o dropdown de "Período desejado"
+    # 1. Localiza e abre o dropdown de "Período desejado"
     dropdowns = page.locator("div.slicer-dropdown-menu")
     if dropdowns.count() > indice_fallback:
         dropdown_alvo = dropdowns.nth(indice_fallback)
@@ -149,7 +149,7 @@ def filtrar_periodo_painel1(page, plano_p1, indice_fallback=2):
     dropdown_alvo.click()
     page.wait_for_timeout(2000)
 
-    # 2. Clica 1x em "Select all" / "Selecionar tudo" e LÊ o texto da caixinha para decidir se precisa do 2º clique
+    # 2. Clica 1x em "Select all" / "Selecionar tudo"; se o texto virar "All" / "Todos", dá o 2º clique para zerar 100%
     sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Select all").first
     if not sel_tudo.is_visible():
         sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
@@ -158,11 +158,8 @@ def filtrar_periodo_painel1(page, plano_p1, indice_fallback=2):
         sel_tudo.click()
         page.wait_for_timeout(1800)
         
-        # Lê o texto que ficou escrito na caixinha do dropdown após o 1º clique
         texto_caixinha = dropdown_alvo.inner_text().strip().lower()
-        
-        # Só dá o 2º clique se o 1º clique tiver marcado tudo ("select all" ou "selecionar tudo")
-        if "select all" in texto_caixinha or "selecionar tudo" in texto_caixinha:
+        if texto_caixinha in ["all", "todos", "select all", "selecionar tudo"]:
             sel_tudo.click()
             page.wait_for_timeout(1800)
 
@@ -214,6 +211,54 @@ def filtrar_periodo_painel1(page, plano_p1, indice_fallback=2):
                     page.wait_for_timeout(600)
 
     # 4. Fecha o dropdown e aguarda os gráficos atualizarem
+    page.mouse.click(680, 25)
+    page.wait_for_timeout(5000)
+
+def filtrar_trimestre_painel2(page, trimestres_p2):
+    # 1. Abre o dropdown de "Trimestre" (1º dropdown = índice 0)
+    dropdowns = page.locator("div.slicer-dropdown-menu")
+    if dropdowns.count() > 0:
+        dropdown_alvo = dropdowns.nth(0)
+    else:
+        slicer_trim = page.locator("div.slicer-container", has_text="Trimestre").first
+        dropdown_alvo = slicer_trim.locator("div.slicer-dropdown-menu").first
+
+    dropdown_alvo.click()
+    page.wait_for_timeout(2000)
+
+    # 2. Clica 1x em "Select all" / "Selecionar tudo"; se o texto virar "All" / "Todos", dá o 2º clique para zerar 100%
+    sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Select all").first
+    if not sel_tudo.is_visible():
+        sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
+
+    if sel_tudo.is_visible():
+        sel_tudo.click()
+        page.wait_for_timeout(1800)
+        
+        texto_caixinha = dropdown_alvo.inner_text().strip().lower()
+        if texto_caixinha in ["all", "todos", "select all", "selecionar tudo"]:
+            sel_tudo.click()
+            page.wait_for_timeout(1800)
+
+    box_d = dropdown_alvo.bounding_box()
+    lista_x = (box_d["x"] + 60) if box_d else 210
+    lista_y = (box_d["y"] + 85) if box_d else 290
+
+    # 3. Rola a lista para baixo e marca apenas os trimestres convertidos
+    for trim in trimestres_p2:
+        item_trim = page.locator("span.slicerText:visible", has_text=trim).first
+        for _ in range(25):
+            if item_trim.is_visible():
+                break
+            page.mouse.move(lista_x, lista_y)
+            page.mouse.wheel(0, 180)
+            page.wait_for_timeout(300)
+            item_trim = page.locator("span.slicerText:visible", has_text=trim).first
+
+        if item_trim.is_visible():
+            item_trim.click()
+            page.wait_for_timeout(700)
+
     page.mouse.click(680, 25)
     page.wait_for_timeout(5000)
 
