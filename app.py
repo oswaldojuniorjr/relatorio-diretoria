@@ -12,7 +12,7 @@ def instalar_navegador():
 instalar_navegador()
 
 st.title("Gerador de Relatório Consolidado - ANS")
-st.write("Digite o Registro ANS")
+st.write("Digite o Registro ANS ou Nome da Operadora para gerar o relatório completo (4 páginas de 2 painéis).")
 
 registro = st.text_input("Registro ANS ou Nome da Operadora:", placeholder="Ex: 326305")
 
@@ -27,10 +27,10 @@ def ir_para_pagina(page, pagina_atual, pagina_destino):
             seta.click()
         else:
             page.mouse.click(746, 748)
-        page.wait_for_timeout(2000)
+        page.wait_for_timeout(1800)
     page.wait_for_timeout(3000)
 
-def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fallback_y=175, desmarcar_tudo=False):
+def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fallback_y=175, multiselect_painel2=False):
     # 1. Abre o dropdown de "Operadora"
     slicer_operadora = page.locator("div.slicer-container", has_text="Operadora").first
     if slicer_operadora.is_visible():
@@ -44,14 +44,17 @@ def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fall
             page.mouse.click(fallback_x, fallback_y)
     page.wait_for_timeout(2000)
 
-    # 2. Se for múltipla seleção (Painel 2), clica em "Selecionar tudo" para desmarcar todos primeiro
-    if desmarcar_tudo:
-        selecionar_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
-        if selecionar_tudo.is_visible():
-            selecionar_tudo.click()
-            page.wait_for_timeout(1500)
+    # 2. No Painel 2: clica na caixinha "Selecionar tudo" antes de pesquisar
+    if multiselect_painel2:
+        sel_tudo = page.locator("span.slicerText:text-is('Selecionar tudo'), div[title='Selecionar tudo']").first
+        if sel_tudo.is_visible():
+            sel_tudo.click()
+        else:
+            # Fallback: clica diretamente na posição da caixinha "Selecionar tudo" logo abaixo da busca
+            page.mouse.click(fallback_x - 35, 222)
+        page.wait_for_timeout(1500)
     
-    # 3. Digita o termo na caixa de pesquisa
+    # 3. Localiza a caixa de pesquisa e digita o registro/nome da operadora
     caixa_busca = page.locator("input.searchInput:visible").first
     if caixa_busca.is_visible():
         caixa_busca.click()
@@ -63,7 +66,7 @@ def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fall
         
     page.wait_for_timeout(2500)
         
-    # 4. Marca a operadora encontrada na lista
+    # 4. Seleciona a operadora filtrada
     item_filtrado = page.locator("div.slicerItemContainer:visible", has_text=termo_busca).first
     if item_filtrado.is_visible():
         item_filtrado.click()
@@ -72,7 +75,7 @@ def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fall
         page.keyboard.press("Enter")
     page.wait_for_timeout(1000)
     
-    # 5. Fecha o dropdown clicando no topo da tela e aguarda os gráficos atualizarem
+    # 5. Fecha o dropdown clicando fora e aguarda os gráficos atualizarem
     page.mouse.click(680, 25)
     page.wait_for_timeout(6000)
 
@@ -89,38 +92,38 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
                 page = browser.new_page(viewport={"width": 1366, "height": 768})
                 
                 # ==========================================
-                # PAINEL 1: DEMANDAS NIP (Seleção única)
+                # PAINEL 1: DEMANDAS NIP
                 # ==========================================
                 status_text.info("1/4 - Abrindo Painel 1 (Demandas NIP) e indo para a Página 3...")
                 page.goto(URL_PAINEL_1, timeout=60000)
                 page.wait_for_timeout(9000)
                 
                 ir_para_pagina(page, 1, 3)
-                filtrar_operadora(page, termo, indice_dropdown=0, fallback_x=260, fallback_y=175, desmarcar_tudo=False)
+                filtrar_operadora(page, termo, indice_dropdown=0, fallback_x=260, fallback_y=175, multiselect_painel2=False)
                 img_p1_pag3 = "p1_pag3.png"
                 page.screenshot(path=img_p1_pag3, full_page=True)
                 
                 status_text.info("2/4 - Capturando Página 4 do Painel 1...")
                 ir_para_pagina(page, 3, 4)
-                filtrar_operadora(page, termo, indice_dropdown=0, fallback_x=260, fallback_y=175, desmarcar_tudo=False)
+                filtrar_operadora(page, termo, indice_dropdown=0, fallback_x=260, fallback_y=175, multiselect_painel2=False)
                 img_p1_pag4 = "p1_pag4.png"
                 page.screenshot(path=img_p1_pag4, full_page=True)
                 
                 # ==========================================
-                # PAINEL 2: ECONÔMICO-FINANCEIRO (Múltipla seleção -> desmarcar_tudo=True)
+                # PAINEL 2: ECONÔMICO-FINANCEIRO
                 # ==========================================
                 status_text.info("3/4 - Abrindo Painel 2 e navegando até a Página 9 (aguarde)...")
                 page.goto(URL_PAINEL_2, timeout=60000)
                 page.wait_for_timeout(9000)
                 
                 ir_para_pagina(page, 2, 9)
-                filtrar_operadora(page, termo, indice_dropdown=1, fallback_x=435, fallback_y=175, desmarcar_tudo=True)
+                filtrar_operadora(page, termo, indice_dropdown=1, fallback_x=435, fallback_y=175, multiselect_painel2=True)
                 img_p2_pag9 = "p2_pag9.png"
                 page.screenshot(path=img_p2_pag9, full_page=True)
                 
                 status_text.info("4/4 - Navegando até a Página 23 do Painel 2 (aguarde)...")
                 ir_para_pagina(page, 9, 23)
-                filtrar_operadora(page, termo, indice_dropdown=2, fallback_x=545, fallback_y=175, desmarcar_tudo=True)
+                filtrar_operadora(page, termo, indice_dropdown=2, fallback_x=545, fallback_y=175, multiselect_painel2=True)
                 img_p2_pag23 = "p2_pag23.png"
                 page.screenshot(path=img_p2_pag23, full_page=True)
                 
