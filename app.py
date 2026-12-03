@@ -109,7 +109,7 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
                 page.goto(URL_PAINEL_2, timeout=60000)
                 page.wait_for_timeout(9000)
                 
-                ir_para_pagina(page, 1, 9)
+                ir_para_pagina(page, 2, 9)
                 # Na página 9, "Operadora" é o 2º dropdown (índice 1)
                 filtrar_operadora(page, termo, indice_dropdown=1, fallback_x=435, fallback_y=175)
                 img_p2_pag9 = "p2_pag9.png"
