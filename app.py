@@ -1,8 +1,3 @@
-LER PDA correto, com CODIGO CERTO PARA LEITURA DOS DOIS PAINEIS
-AINDA SEM FILTRO DE PERÍODO
-
-TENTATIVA DE FILTRO DE PERIODO
-
 
 import streamlit as st
 from playwright.sync_api import sync_playwright
