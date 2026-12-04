@@ -1,4 +1,3 @@
-
 import streamlit as st
 from playwright.sync_api import sync_playwright
 from fpdf import FPDF
@@ -175,21 +174,27 @@ def clicar_duas_vezes_select_all(page):
                 sel_tudo.click()
             page.wait_for_timeout(2500)
 
-def zerar_selecao_slicer(page):
-    # Clica especificamente no quadrado do checkbox de "Selecionar tudo"
-    for tentativa in range(2):
-        sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
-        if not sel_tudo.is_visible():
-            sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Select all").first
+def zerar_selecao_slicer(page, dropdown_alvo):
+    # 1º clique: marca "Selecionar tudo"
+    sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
+    if sel_tudo.is_visible():
+        cb = sel_tudo.locator("div.slicerCheckbox").first
+        (cb if cb.is_visible() else sel_tudo).click()
+        page.wait_for_timeout(2000)
 
-        if sel_tudo.is_visible():
-            cb = sel_tudo.locator("div.slicerCheckbox").first
-            # No 1º clique marca tudo; no 2º clique desmarca 100%
-            if cb.is_visible():
-                cb.click()
-            else:
-                sel_tudo.click()
+    # Verifica se o dropdown ficou em "Todos"/"All" e força o 2º clique até desmarcar tudo
+    for _ in range(3):
+        texto_dropdown = dropdown_alvo.inner_text().strip().lower()
+        # Se não estiver em "todos"/"all", significa que já limpou (ou ainda precisa do 2º clique se acabou de marcar tudo)
+        sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
+        cb = sel_tudo.locator("div.slicerCheckbox").first
+        esta_marcado = "selected" in (cb.get_attribute("class") or "") or "todos" in texto_dropdown or "all" in texto_dropdown
+
+        if esta_marcado and sel_tudo.is_visible():
+            (cb if cb.is_visible() else sel_tudo).click()
             page.wait_for_timeout(2000)
+        else:
+            break
 
 def filtrar_periodo_painel1(page, plano_p1):
     # 1. Localiza diretamente pelo título "Período desejado:"
@@ -203,7 +208,7 @@ def filtrar_periodo_painel1(page, plano_p1):
     page.wait_for_timeout(2000)
 
     # 2. Zera a seleção atual (remove o "2026 (Ano) + out" que vem padrão)
-    zerar_selecao_slicer(page)
+    zerar_selecao_slicer(page, dropdown_alvo)
 
     box_d = dropdown_alvo.bounding_box()
     lista_x = (box_d["x"] + 60) if box_d else 900
