@@ -1,6 +1,9 @@
+
+
 import streamlit as st
 from playwright.sync_api import sync_playwright
 from fpdf import FPDF
+import pandas as pd
 import subprocess
 from datetime import datetime
 import re
@@ -13,8 +16,43 @@ def instalar_navegador():
 
 instalar_navegador()
 
+URL_CSV_NIP_2026 = "https://dadosabertos.ans.gov.br/FTP/PDA/demandas_dos_consumidores_nip/pda-013-demandas_dos_consumidores_nip-2026.csv"
+URL_PAINEL_1 = "https://app.powerbi.com/view?r=eyJrIjoiNTdmZTY1OWEtYmY5ZC00M2NjLTkyN2YtOTQ4NjA5NTZlMTZkIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
+URL_PAINEL_2 = "https://app.powerbi.com/view?r=eyJrIjoiM2EyNGY3OGItNWZmYy00ZTJkLWI5YjAtMWU3OTFlZWNmNTYxIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
+
+@st.cache_data(ttl=3600)
+def carregar_base_nip_2026():
+    try:
+        df = pd.read_csv(
+            URL_CSV_NIP_2026,
+            sep=";",
+            encoding="utf-8",
+            usecols=["NR_DEMANDA", "REGISTRO_OPERADORA", "RAZÃO_SOCIAL_OPERADORA"],
+            dtype={"REGISTRO_OPERADORA": str, "RAZÃO_SOCIAL_OPERADORA": str}
+        )
+    except UnicodeDecodeError:
+        df = pd.read_csv(
+            URL_CSV_NIP_2026,
+            sep=";",
+            encoding="latin-1",
+            usecols=["NR_DEMANDA", "REGISTRO_OPERADORA", "RAZÃO_SOCIAL_OPERADORA"],
+            dtype={"REGISTRO_OPERADORA": str, "RAZÃO_SOCIAL_OPERADORA": str}
+        )
+    df["REGISTRO_OPERADORA"] = df["REGISTRO_OPERADORA"].str.strip().str.zfill(6)
+    df["RAZÃO_SOCIAL_OPERADORA"] = df["RAZÃO_SOCIAL_OPERADORA"].fillna("").str.strip()
+    return df
+
+def contar_nips_2026(termo_busca):
+    df = carregar_base_nip_2026()
+    termo_limpo = termo_busca.strip()
+    if termo_limpo.isdigit():
+        df_filtrado = df[df["REGISTRO_OPERADORA"] == termo_limpo.zfill(6)]
+    else:
+        df_filtrado = df[df["RAZÃO_SOCIAL_OPERADORA"].str.contains(termo_limpo, case=False, na=False)]
+    return int(df_filtrado["NR_DEMANDA"].nunique())
+
 st.title("Gerador de Relatório Consolidado - ANS")
-st.write("Informe a operadora e o período desejado para gerar o relatório completo (5 páginas de 3 painéis).")
+st.write("Informe a operadora e o período desejado para gerar o relatório completo (4 páginas de 2 painéis).")
 
 registro = st.text_input("Registro ANS ou Nome da Operadora:", placeholder="Ex: 343889")
 usar_periodo_padrao = st.checkbox("Manter o período padrão dos painéis (não alterar datas)", value=False)
@@ -32,10 +70,6 @@ with col_fim1:
     mes_fim = st.selectbox("Mês Final:", MESES_LISTA, index=9, disabled=usar_periodo_padrao)
 with col_fim2:
     ano_fim = st.selectbox("Ano Final:", ANOS_LISTA, index=len(ANOS_LISTA)-1, disabled=usar_periodo_padrao)
-
-URL_PAINEL_1 = "https://app.powerbi.com/view?r=eyJrIjoiNTdmZTY1OWEtYmY5ZC00M2NjLTkyN2YtOTQ4NjA5NTZlMTZkIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
-URL_PAINEL_2 = "https://app.powerbi.com/view?r=eyJrIjoiM2EyNGY3OGItNWZmYy00ZTJkLWI5YjAtMWU3OTFlZWNmNTYxIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
-URL_PAINEL_3 = "https://app.powerbi.com/groups/me/apps/83ff41c6-e80c-424a-940f-aff768773511/reports/59f87f1b-c074-4907-b2ed-23d0b78b69ae/56e9da361cb074e46638?experience=power-bi"
 
 def formatar_br(numero_int):
     return f"{numero_int:,}".replace(",", ".")
@@ -80,8 +114,8 @@ def ir_para_pagina(page, pagina_atual, pagina_destino):
         page.wait_for_timeout(1800)
     page.wait_for_timeout(3000)
 
-def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fallback_y=175, multiselect_painel2=False, nome_slicer="Operadora"):
-    slicer_operadora = page.locator("div.slicer-container", has_text=nome_slicer).first
+def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fallback_y=175, multiselect_painel2=False):
+    slicer_operadora = page.locator("div.slicer-container", has_text="Operadora").first
     if slicer_operadora.is_visible():
         dropdown = slicer_operadora.locator("div.slicer-dropdown-menu").first
         dropdown.click()
@@ -125,6 +159,7 @@ def filtrar_operadora(page, termo_busca, indice_dropdown=0, fallback_x=260, fall
     
     page.mouse.click(680, 25)
     page.wait_for_timeout(5000)
+
 def clicar_duas_vezes_select_all(page):
     for _ in range(2):
         sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Select all").first
@@ -309,13 +344,17 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
         status_text = st.empty()
         
         try:
+            status_text.info("Lendo base de Dados Abertos NIP 2026 da ANS...")
+            total_nips_2026 = contar_nips_2026(termo)
+            texto_nips_2026 = f"O total de NIPs no ano de 2026 foi de {formatar_br(total_nips_2026)}"
+
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True)
                 context = browser.new_context(viewport={"width": 1366, "height": 768}, locale="pt-BR")
                 page = context.new_page()
                 
                 # PAINEL 1
-                status_text.info("1/5 - Abrindo Painel 1 (Demandas NIP) e indo para a Página 3...")
+                status_text.info("1/4 - Abrindo Painel 1 (Demandas NIP) e indo para a Página 3...")
                 page.goto(URL_PAINEL_1, timeout=60000)
                 page.wait_for_timeout(9000)
                 
@@ -326,7 +365,7 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
                 img_p1_pag3 = "p1_pag3.png"
                 page.screenshot(path=img_p1_pag3, full_page=True)
                 
-                status_text.info("2/5 - Capturando Página 4 e gerando síntese...")
+                status_text.info("2/4 - Capturando Página 4 e gerando síntese...")
                 ir_para_pagina(page, 3, 4)
                 filtrar_operadora(page, termo, indice_dropdown=0, fallback_x=260, fallback_y=175, multiselect_painel2=False)
                 if not usar_periodo_padrao:
@@ -337,7 +376,7 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
                 page.screenshot(path=img_p1_pag4, full_page=True)
                 
                 # PAINEL 2
-                status_text.info("3/5 - Abrindo Painel 2 e navegando até a Página 9 (aguarde)...")
+                status_text.info("3/4 - Abrindo Painel 2 e navegando até a Página 9 (aguarde)...")
                 page.goto(URL_PAINEL_2, timeout=60000)
                 page.wait_for_timeout(9000)
                 
@@ -348,20 +387,11 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
                 img_p2_pag9 = "p2_pag9.png"
                 page.screenshot(path=img_p2_pag9, full_page=True)
                 
-                status_text.info("4/5 - Navegando até a Página 23 do Painel 2 (aguarde)...")
+                status_text.info("4/4 - Navegando até a Página 23 do Painel 2 (aguarde)...")
                 ir_para_pagina(page, 9, 23)
                 filtrar_operadora(page, termo, indice_dropdown=2, fallback_x=545, fallback_y=175, multiselect_painel2=True)
                 img_p2_pag23 = "p2_pag23.png"
                 page.screenshot(path=img_p2_pag23, full_page=True)
-                
-                # PAINEL 3
-                status_text.info("5/5 - Abrindo Painel 3 (IGR das Administradoras)...")
-                page.goto(URL_PAINEL_3, timeout=60000)
-                page.wait_for_timeout(9000)
-                
-                filtrar_operadora(page, termo, indice_dropdown=0, fallback_x=530, fallback_y=340, multiselect_painel2=False, nome_slicer="Administradoras")
-                img_p3_pag1 = "p3_pag1.png"
-                page.screenshot(path=img_p3_pag1, full_page=True)
                 
                 browser.close()
 
@@ -375,16 +405,21 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
             pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 1. Demandas NIP - Visao por UF", ln=True)
             pdf.image(img_p1_pag3, x=10, y=18, w=277)
             
-            # Página 2
+            # Página 2 (segunda imagem: Página 4 do Painel 1)
             pdf.add_page()
             pdf.set_font("Arial", "B", 11)
             pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 2. Demandas NIP - Historico", ln=True)
             pdf.image(img_p1_pag4, x=15, y=17, w=255)
             
-            pdf.set_y(166)
+            pdf.set_y(164)
             pdf.set_font("Arial", "", 10)
             sintese_latin1 = texto_sintese_pag4.encode("latin-1", "replace").decode("latin-1")
             pdf.multi_cell(0, 6, sintese_latin1)
+            
+            pdf.ln(1)
+            pdf.set_font("Arial", "B", 10)
+            nips_2026_latin1 = texto_nips_2026.encode("latin-1", "replace").decode("latin-1")
+            pdf.multi_cell(0, 6, nips_2026_latin1)
             
             # Página 3
             pdf.add_page()
@@ -398,31 +433,24 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
             pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 4. Indicadores de Resultado (Sinistralidade)", ln=True)
             pdf.image(img_p2_pag23, x=10, y=18, w=277)
             
-            # Página 5
-            pdf.add_page()
-            pdf.set_font("Arial", "B", 11)
-            pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 5. IGR das Administradoras (Quadro Auxiliar)", ln=True)
-            pdf.image(img_p3_pag1, x=10, y=18, w=277)
-            
             caminho_pdf = f"Relatorio_Completo_ANS_{termo.replace(' ', '_')}.pdf"
             pdf.output(caminho_pdf)
 
             status_text.empty()
-            st.success("Relatório completo (5 páginas) gerado com sucesso!")
-            st.info(texto_sintese_pag4)
+            st.success("Relatório completo (4 páginas) gerado com sucesso!")
+            st.info(f"{texto_sintese_pag4}\n\n**{texto_nips_2026}**")
             
             col1, col2 = st.columns(2)
             with col1:
                 st.image(img_p1_pag3, caption="Painel 1 - Pág. 3 (Visão por UF)")
                 st.image(img_p2_pag9, caption="Painel 2 - Pág. 9 (Resultado e ROE)")
-                st.image(img_p3_pag1, caption="Painel 3 - IGR das Administradoras")
             with col2:
                 st.image(img_p1_pag4, caption="Painel 1 - Pág. 4 (Histórico NIP)")
                 st.image(img_p2_pag23, caption="Painel 2 - Pág. 23 (Sinistralidade)")
 
             with open(caminho_pdf, "rb") as f:
                 st.download_button(
-                    label="Baixar Relatório Completo (5 Páginas em PDF)",
+                    label="Baixar Relatório Completo (4 Páginas em PDF)",
                     data=f,
                     file_name=caminho_pdf,
                     mime="application/pdf"
