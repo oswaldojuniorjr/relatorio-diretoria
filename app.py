@@ -1,3 +1,7 @@
+LER PDA correto, com CODIGO CERTO PARA LEITURA DOS DOIS PAINEIS
+AINDA SEM FILTRO DE PERÍODO
+
+TENTATIVA DE FILTRO DE PERIODO
 
 
 import streamlit as st
@@ -176,63 +180,96 @@ def clicar_duas_vezes_select_all(page):
                 sel_tudo.click()
             page.wait_for_timeout(2500)
 
-def filtrar_periodo_painel1(page, plano_p1, indice_fallback=2):
-    dropdowns = page.locator("div.slicer-dropdown-menu")
-    if dropdowns.count() > indice_fallback:
-        dropdown_alvo = dropdowns.nth(indice_fallback)
-    else:
-        slicer_periodo = page.locator("div.slicer-container", has_text="Período desejado").first
+def zerar_selecao_slicer(page):
+    # Clica especificamente no quadrado do checkbox de "Selecionar tudo"
+    for tentativa in range(2):
+        sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Selecionar tudo").first
+        if not sel_tudo.is_visible():
+            sel_tudo = page.locator("div.slicerItemContainer:visible", has_text="Select all").first
+
+        if sel_tudo.is_visible():
+            cb = sel_tudo.locator("div.slicerCheckbox").first
+            # No 1º clique marca tudo; no 2º clique desmarca 100%
+            if cb.is_visible():
+                cb.click()
+            else:
+                sel_tudo.click()
+            page.wait_for_timeout(2000)
+
+def filtrar_periodo_painel1(page, plano_p1):
+    # 1. Localiza diretamente pelo título "Período desejado:"
+    slicer_periodo = page.locator("div.slicer-container", has_text="Período desejado").first
+    if slicer_periodo.is_visible():
         dropdown_alvo = slicer_periodo.locator("div.slicer-dropdown-menu").first
-    
+    else:
+        dropdown_alvo = page.locator("div.slicer-dropdown-menu").nth(2)
+
     dropdown_alvo.click()
     page.wait_for_timeout(2000)
 
-    clicar_duas_vezes_select_all(page)
+    # 2. Zera a seleção atual (remove o "2026 (Ano) + out" que vem padrão)
+    zerar_selecao_slicer(page)
 
     box_d = dropdown_alvo.bounding_box()
     lista_x = (box_d["x"] + 60) if box_d else 900
-    lista_y = (box_d["y"] + 85) if box_d else 290
+    lista_y = (box_d["y"] + 90) if box_d else 290
 
+    # 3. Rola a lista e marca os anos/meses escolhidos
     for ano, meses_ou_flag in plano_p1.items():
-        item_ano = page.locator("span.slicerText:visible", has_text=ano).first
+        item_ano_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
         for _ in range(25):
-            if item_ano.is_visible():
+            if item_ano_row.is_visible():
                 break
             page.mouse.move(lista_x, lista_y)
             page.mouse.wheel(0, 150)
             page.wait_for_timeout(300)
-            item_ano = page.locator("span.slicerText:visible", has_text=ano).first
+            item_ano_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
 
-        if not item_ano.is_visible():
+        if not item_ano_row.is_visible():
             continue
 
         if meses_ou_flag == "ANO_INTEIRO":
-            item_ano.click()
+            cb_ano = item_ano_row.locator("div.slicerCheckbox").first
+            if cb_ano.is_visible():
+                cb_ano.click()
+            else:
+                item_ano_row.click()
             page.wait_for_timeout(800)
         else:
-            box_a = item_ano.bounding_box()
-            if box_a:
-                page.mouse.click(box_a["x"] - 28, box_a["y"] + box_a["height"] / 2)
-                page.wait_for_timeout(1200)
+            # Clica diretamente na setinha ">" de expandir o ano
+            seta_expandir = item_ano_row.locator("div.expandCollapse, span.glyphicon-chevron-right, i.glyphicon-chevron-right").first
+            if seta_expandir.is_visible():
+                seta_expandir.click()
+            else:
+                box_a = item_ano_row.bounding_box()
+                if box_a:
+                    page.mouse.click(box_a["x"] + 8, box_a["y"] + box_a["height"] / 2)
+            page.wait_for_timeout(1500)
 
+            # Rola um pouco para exibir os meses abertos abaixo do ano
             page.mouse.move(lista_x, lista_y)
             page.mouse.wheel(0, 180)
             page.wait_for_timeout(500)
 
             for mes in meses_ou_flag:
-                item_mes = page.locator("span.slicerText:visible", has_text=re.compile(f"^{mes}$", re.I)).last
+                item_mes_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
                 for _ in range(15):
-                    if item_mes.is_visible():
+                    if item_mes_row.is_visible():
                         break
                     page.mouse.move(lista_x, lista_y)
                     page.mouse.wheel(0, 120)
                     page.wait_for_timeout(300)
-                    item_mes = page.locator("span.slicerText:visible", has_text=re.compile(f"^{mes}$", re.I)).last
+                    item_mes_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
 
-                if item_mes.is_visible():
-                    item_mes.click()
+                if item_mes_row.is_visible():
+                    cb_mes = item_mes_row.locator("div.slicerCheckbox").first
+                    if cb_mes.is_visible():
+                        cb_mes.click()
+                    else:
+                        item_mes_row.click()
                     page.wait_for_timeout(600)
 
+    # 4. Fecha o dropdown clicando fora e aguarda os mapas/cartões atualizarem
     page.mouse.click(680, 25)
     page.wait_for_timeout(5000)
 
