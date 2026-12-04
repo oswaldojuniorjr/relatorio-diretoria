@@ -1,3 +1,9 @@
+LER PDA correto, com CODIGO CERTO PARA LEITURA DOS DOIS PAINEIS
+AINDA SEM FILTRO DE PERÍODO
+
+TENTATIVA DE FILTRO DE PERIODO
+
+
 import streamlit as st
 from playwright.sync_api import sync_playwright
 from fpdf import FPDF
@@ -195,6 +201,11 @@ def filtrar_periodo_painel1(page, plano_p1):
     lista_x = (box_d["x"] + 60) if box_d else 900
     lista_y = (box_d["y"] + 90) if box_d else 290
 
+
+    # Logo após o loop dos 2 cliques em "Selecionar tudo":
+    page.screenshot(path="debug_1_zerado.png")
+
+
     # 3. Para cada ano, expande -> marca mês a mês -> recolhe o ano
     for ano, lista_meses in plano_p1.items():
         item_ano_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
@@ -244,6 +255,13 @@ def filtrar_periodo_painel1(page, plano_p1):
                 page.wait_for_timeout(800)
 
     # 4. Fecha o dropdown e aguarda atualizar
+
+
+    # Antes de fechar o dropdown, para vermos o que ele marcou:
+    page.screenshot(path="debug_2_marcado.png")
+
+
+
     page.mouse.click(680, 25)
     page.wait_for_timeout(5000)
 
@@ -458,6 +476,11 @@ if st.button("Gerar Relatório PDF Completo", type="primary"):
             with col2:
                 st.image(img_p1_pag4, caption="Painel 1 - Pág. 4 (Histórico NIP)")
                 st.image(img_p2_pag23, caption="Painel 2 - Pág. 23 (Sinistralidade)")
+
+
+                st.image(["debug_1_zerado.png", "debug_2_marcado.png"], caption=["1. Após 2 cliques no Selecionar Tudo", "2. Antes de fechar o filtro"])
+
+
 
             with open(caminho_pdf, "rb") as f:
                 st.download_button(
