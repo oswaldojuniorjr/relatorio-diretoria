@@ -189,9 +189,9 @@ def filtrar_operadora(page, termo_busca):
 
 def filtrar_periodo_adaptavel(page, plano_datas, config_pagina):
     """
-    Aplica o filtro de período obedecendo às regras configuradas para a página:
-    - tem_selecionar_tudo: dá 2 cliques em 'Selecionar tudo' para zerar a seleção.
-    - ano_aberto_padrao: fecha o ano que já vem aberto (se não for o ano atual da Pág. 3).
+    Aplica o filtro de período com rolagem contínua e centralizada dentro
+    da janela do dropdown, garantindo a localização de anos como 2024 em
+    qualquer página do painel.
     """
     tem_sel_tudo = config_pagina.get("tem_selecionar_tudo", True)
     ano_aberto = config_pagina.get("ano_aberto_padrao", None)
@@ -207,7 +207,7 @@ def filtrar_periodo_adaptavel(page, plano_datas, config_pagina):
     dropdown_alvo.click()
     page.wait_for_timeout(1000)
 
-    # 2. Se a página possui 'Selecionar tudo', dá 2 cliques para marcar e desmarcar tudo
+    # 2. Dá 2 cliques em 'Selecionar tudo' para zerar a seleção (quando aplicável)
     if tem_sel_tudo:
         for _ in range(2):
             sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
@@ -216,15 +216,43 @@ def filtrar_periodo_adaptavel(page, plano_datas, config_pagina):
                 (cb if cb.is_visible() else sel_tudo).click()
                 page.wait_for_timeout(1200)
 
-    # Obtém coordenadas seguras dentro da lista suspensa para rolar o scroll
-    box_sel = page.locator("div.slicerItemContainer:visible").first.bounding_box()
-    lista_x = (box_sel["x"] + 50) if box_sel else 400
-    lista_y = (box_sel["y"] + 80) if box_sel else 320
+    # 3. Calcula o centro exato da janela suspensa aberta (funciona em qualquer posição da tela)
+    popup = page.locator("div.slicer-dropdown-popup:visible").first
+    box_popup = popup.bounding_box() if popup.is_visible() else None
+    if box_popup:
+        lista_x = box_popup["x"] + (box_popup["width"] / 2)
+        lista_y = box_popup["y"] + (box_popup["height"] / 2)
+        limite_inferior_popup = box_popup["y"] + box_popup["height"] - 25
+    else:
+        lista_x, lista_y, limite_inferior_popup = 400, 320, 450
 
-    # 3. Se existe um ano histórico aberto por padrão (ex: 2023 na Pág. 4), recolhe a árvore dele
+    # Função auxiliar interna para garantir que a linha encontrada não esteja cortada na borda inferior
+    def centralizar_se_na_borda(locator_item):
+        box_it = locator_item.bounding_box()
+        if box_it and box_it["y"] > limite_inferior_popup:
+            page.mouse.move(lista_x, lista_y)
+            page.mouse.wheel(0, 50)
+            page.wait_for_timeout(150)
+
+    # 4. Garante que a rolagem comece no topo absoluto uma única vez
+    page.mouse.move(lista_x, lista_y)
+    for _ in range(15):
+        page.mouse.wheel(0, -300)
+    page.wait_for_timeout(250)
+
+    # 5. Se existe um ano histórico aberto por padrão (ex: 2023 na Pág. 4), recolhe a árvore dele
     if ano_aberto and ano_aberto != ANO_ATUAL:
         item_aberto = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano_aberto}$")).first
+        for _ in range(30):
+            if item_aberto.is_visible():
+                break
+            page.mouse.move(lista_x, lista_y)
+            page.mouse.wheel(0, 50)
+            page.wait_for_timeout(100)
+            item_aberto = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano_aberto}$")).first
+
         if item_aberto.is_visible():
+            centralizar_se_na_borda(item_aberto)
             seta_recolher = item_aberto.locator("div.expandCollapse, span.glyphicon-chevron-down, i.glyphicon-chevron-down").first
             if seta_recolher.is_visible():
                 seta_recolher.click()
@@ -233,34 +261,30 @@ def filtrar_periodo_adaptavel(page, plano_datas, config_pagina):
                 if box_ab:
                     page.mouse.click(box_ab["x"] + 8, box_ab["y"] + box_ab["height"] / 2)
             page.wait_for_timeout(500)
-        # Após recolher, nenhum ano permanece aberto
         ano_aberto = None
 
-    # 4. Percorre o plano de datas marcando anos inteiros ou meses específicos
-    for ano, lista_meses in plano_datas.items():
+    # 6. Percorre os anos em ordem cronológica descendo continuamente (sem voltar ao topo)
+    for ano in sorted(plano_datas.keys(), key=int):
+        lista_meses = plano_datas[ano]
         este_ano_ja_esta_aberto = (ano_aberto is not None and int(ano) == int(ano_aberto))
         eh_ano_completo = (len(lista_meses) == 12)
 
-        # Volta o scroll para o topo da lista
-        page.mouse.move(lista_x, lista_y)
-        for _ in range(15):
-            page.mouse.wheel(0, -300)
-        page.wait_for_timeout(200)
-
-        # Rola gradualmente até encontrar a linha do ano
+        # Rola em passos curtos (50px) até encontrar a linha do ano
         item_ano_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
-        for _ in range(40):
+        for _ in range(50):
             if item_ano_row.is_visible():
                 break
             page.mouse.move(lista_x, lista_y)
-            page.mouse.wheel(0, 80)
+            page.mouse.wheel(0, 50)
             page.wait_for_timeout(120)
             item_ano_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
 
         if not item_ano_row.is_visible():
             continue
 
-        # Marca o ano inteiro de uma vez se todos os 12 meses forem necessários
+        centralizar_se_na_borda(item_ano_row)
+
+        # Se todos os 12 meses forem necessários, marca o checkbox direto no ano
         if eh_ano_completo:
             cb_ano = item_ano_row.locator("div.slicerCheckbox").first
             (cb_ano if cb_ano.is_visible() else item_ano_row).click()
@@ -278,28 +302,32 @@ def filtrar_periodo_adaptavel(page, plano_datas, config_pagina):
                     page.mouse.click(box_a["x"] + 8, box_a["y"] + box_a["height"] / 2)
             page.wait_for_timeout(700)
 
-        # Marca mês a mês
+        # Marca mês a mês descendo suavemente
         for mes in lista_meses:
             item_mes_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
-            for _ in range(25):
+            for _ in range(30):
                 if item_mes_row.is_visible():
                     break
                 page.mouse.move(lista_x, lista_y)
-                page.mouse.wheel(0, 70)
+                page.mouse.wheel(0, 45)
                 page.wait_for_timeout(120)
                 item_mes_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
 
             if item_mes_row.is_visible():
+                centralizar_se_na_borda(item_mes_row)
                 cb_mes = item_mes_row.locator("div.slicerCheckbox").first
                 (cb_mes if cb_mes.is_visible() else item_mes_row).click()
                 page.wait_for_timeout(300)
 
-        # Recolhe o ano parcial após selecionar os meses para não atrapalhar os seguintes
+        # Recolhe o ano parcial após selecionar os meses para não poluir a lista para o próximo ano
         if not este_ano_ja_esta_aberto:
             page.mouse.move(lista_x, lista_y)
             for _ in range(10):
-                page.mouse.wheel(0, -150)
-            page.wait_for_timeout(200)
+                page.mouse.wheel(0, -80)
+                page.wait_for_timeout(80)
+                item_ano_aberto = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
+                if item_ano_aberto.is_visible():
+                    break
 
             item_ano_aberto = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
             if item_ano_aberto.is_visible():
@@ -308,7 +336,7 @@ def filtrar_periodo_adaptavel(page, plano_datas, config_pagina):
                     seta_recolher.click()
                     page.wait_for_timeout(350)
 
-    # Fecha o dropdown e aguarda o painel atualizar
+    # 7. Fecha o dropdown clicando fora e aguarda o painel atualizar
     page.mouse.click(680, 25)
     page.wait_for_timeout(3000)
 
