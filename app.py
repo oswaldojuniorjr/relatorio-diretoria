@@ -386,11 +386,11 @@ if st.button("Gerar Relatório PDF", type="primary"):
                     pdf.set_font("Arial", "B", 11)
                     # Converte caracteres para latin-1 evitando falhas de codificação no FPDF
                     titulo_pdf = cap["titulo"].encode("latin-1", "ignore").decode("latin-1")
-                    periodo_pdf = cap["periodo"].encode("latin-1", "ignore").decode("latin-1")
+                    periodo_texto = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
 
                     pdf.cell(
                         0, 7,
-                        f"Relatorio ANS - Operadora: {termo} | Periodo: {periodo_pdf} | {titulo_pdf}",
+                        f"Relatorio ANS - Operadora: {termo} | Periodo: {periodo_texto} | {titulo_pdf}",
                         ln=True
                     )
                     pdf.image(cap["imagem"], x=10, y=18, w=277)
