@@ -108,47 +108,52 @@ def ler_periodo_selecionado(page):
 
 def filtrar_periodo(page, plano_p1, eh_pagina_4=False):
     """
-    Aplica o filtro 'Período desejado' respeitando as diferenças estruturais:
-    - Página 3: possui 'Selecionar tudo' (2 cliques para zerar) e o ano corrente já vem expandido.
-    - Página 4: inicia com 'Todos' desmarcado e o ano de 2023 já vem expandido por mês.
+    Aplica o filtro 'Período desejado' em ambas as páginas:
+    1. Abre o dropdown de período.
+    2. Dá 2 cliques em 'Selecionar tudo' (marca tudo e desmarca tudo) nas duas páginas.
+    3. Se for Página 4, recolhe a árvore do ano de 2023 que vem aberta por padrão.
+    4. Percorre o plano de datas marcando anos inteiros ou meses específicos.
     """
-    # Localiza o container pelo título 'Período desejado' (funciona em ambas as páginas)
+    # Localiza o container pelo título 'Período desejado'
     slicer_periodo = page.locator("div.slicer-container", has_text=re.compile("Período desejado", re.I)).first
     if slicer_periodo.is_visible():
         dropdown_alvo = slicer_periodo.locator("div.slicer-dropdown-menu").first
     else:
-        # Fallback: na Pág. 4 é o 2º dropdown (índice 1); na Pág. 3 é o 3º (índice 2)
+        # Fallback por índice caso o texto não seja encontrado
         dropdown_alvo = page.locator("div.slicer-dropdown-menu").nth(1 if eh_pagina_4 else 2)
 
     dropdown_alvo.click()
     page.wait_for_timeout(1000)
 
-    # Na Página 3, dá 2 cliques em 'Selecionar tudo' para marcar e desmarcar tudo
-    if not eh_pagina_4:
-        for _ in range(2):
-            sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
-            if sel_tudo.is_visible():
-                cb = sel_tudo.locator("div.slicerCheckbox").first
-                (cb if cb.is_visible() else sel_tudo).click()
-                page.wait_for_timeout(1200)
+    # Dá 2 cliques em 'Selecionar tudo' (marca tudo -> desmarca tudo) em ambas as páginas
+    for _ in range(2):
+        sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
+        if sel_tudo.is_visible():
+            cb = sel_tudo.locator("div.slicerCheckbox").first
+            (cb if cb.is_visible() else sel_tudo).click()
+            page.wait_for_timeout(1200)
 
-    # Obtém coordenadas seguras dentro da área da lista suspensa para realizar a rolagem
+    # Obtém coordenadas seguras dentro da lista suspensa para realizar a rolagem
     box_sel = page.locator("div.slicerItemContainer:visible").first.bounding_box()
     lista_x = (box_sel["x"] + 50) if box_sel else 400
     lista_y = (box_sel["y"] + 80) if box_sel else 320
 
-    # Na Página 4, fecha a árvore de 2023 logo no início para manter a lista limpa e rápida
+    # Na Página 4, fecha a árvore de 2023 logo após zerar o 'Selecionar tudo'
     if eh_pagina_4:
         item_2023 = page.locator("div.slicerItemContainer:visible", has_text=re.compile("^2023$")).first
         if item_2023.is_visible():
             seta_2023 = item_2023.locator("div.expandCollapse, span.glyphicon-chevron-down, i.glyphicon-chevron-down").first
             if seta_2023.is_visible():
                 seta_2023.click()
-                page.wait_for_timeout(500)
+            else:
+                box_23 = item_2023.bounding_box()
+                if box_23:
+                    page.mouse.click(box_23["x"] + 8, box_23["y"] + box_23["height"] / 2)
+            page.wait_for_timeout(500)
 
     # Percorre cada ano e seus respectivos meses definidos no plano de datas
     for ano, lista_meses in plano_p1.items():
-        # Define qual ano já inicia aberto na tela (ano atual na Pág. 3; nenhum na Pág. 4 pois 2023 foi fechado)
+        # Na Pág. 3 o ano atual já vem aberto; na Pág. 4 nenhum ano fica aberto após recolher 2023
         ano_ja_aberto = (int(ano) == ANO_ATUAL) and (not eh_pagina_4)
         eh_ano_completo = (len(lista_meses) == 12)
 
@@ -205,7 +210,7 @@ def filtrar_periodo(page, plano_p1, eh_pagina_4=False):
                 (cb_mes if cb_mes.is_visible() else item_mes_row).click()
                 page.wait_for_timeout(300)
 
-        # Recolhe o ano parcial após selecionar seus meses para não atrapalhar os próximos anos
+        # Recolhe o ano parcial após selecionar seus meses para manter a lista organizada
         if not ano_ja_aberto:
             page.mouse.move(lista_x, lista_y)
             for _ in range(10):
@@ -222,7 +227,6 @@ def filtrar_periodo(page, plano_p1, eh_pagina_4=False):
     # Fecha o dropdown clicando fora e aguarda os gráficos atualizarem
     page.mouse.click(680, 25)
     page.wait_for_timeout(3000)
-
 
 # --- BLOCO PRINCIPAL DE EXECUÇÃO ---
 if st.button("Gerar Relatório PDF (Págs. 3 e 4)", type="primary"):
@@ -276,15 +280,17 @@ if st.button("Gerar Relatório PDF (Págs. 3 e 4)", type="primary"):
             # Página 1 do PDF -> Página 3 do BI
             pdf.add_page()
             pdf.set_font("Arial", "B", 11)
-            p3_txt = periodo_pag3.encode("latin-1", "ignore").decode("latin-1")
-            pdf.cell(0, 7, f"Relatorio ANS - Operadora: {termo} | Periodo: {p3_txt} | Demandas NIP - Visao por UF", ln=True)
+            
+            periodo_texto = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
+            
+            pdf.cell(0, 7, f"Relatorio ANS - Operadora: {termo} | Período: {periodo_texto} | Demandas NIP - Visao por UF", ln=True)
             pdf.image(img_pag3, x=10, y=18, w=277)
 
             # Página 2 do PDF -> Página 4 do BI
             pdf.add_page()
             pdf.set_font("Arial", "B", 11)
             p4_txt = periodo_pag4.encode("latin-1", "ignore").decode("latin-1")
-            pdf.cell(0, 7, f"Relatorio ANS - Operadora: {termo} | Periodo: {p4_txt} | Historico - Quantitativo de Demandas NIP", ln=True)
+            pdf.cell(0, 7, f"Relatorio ANS - Operadora: {termo} | Período: {periodo_texto} | Demandas NIP - Visao por UF", ln=True)
             pdf.image(img_pag4, x=10, y=18, w=277)
 
             caminho_pdf = f"Relatorio_ANS_{termo.replace(' ', '_')}.pdf"
