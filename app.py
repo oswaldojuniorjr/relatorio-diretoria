@@ -5,7 +5,7 @@ import subprocess
 from datetime import datetime
 import re
 
-st.set_page_config(page_title="Gerador de Relatório - ANS", layout="centered")
+st.set_page_config(page_title="Relatório ANS - Pág. 3", layout="centered")
 
 @st.cache_resource
 def instalar_navegador():
@@ -13,10 +13,9 @@ def instalar_navegador():
 
 instalar_navegador()
 
-st.title("Gerador de Relatório - ANS (Página 3)")
-st.write("Informe a operadora e o período desejado para gerar o relatório da Página 3 (Visão por UF).")
+st.title("Relatório ANS - Painel 1 (Página 3)")
 
-registro = st.text_input("Registro ANS ou Nome da Operadora:", placeholder="Ex: 343889")
+registro = st.text_input("Registro ANS ou Nome da Operadora:", value="343889")
 usar_periodo_padrao = st.checkbox("Manter o período padrão do painel (não alterar datas)", value=False)
 
 MESES_LISTA = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
@@ -53,9 +52,12 @@ def gerar_plano_datas(m_ini, a_ini, m_fim, a_fim):
 def ir_para_pagina(page, pagina_atual, pagina_destino):
     for _ in range(pagina_destino - pagina_atual):
         seta = page.locator("i.glyphicon-chevron-right, button[aria-label*='Next'], button[aria-label*='Próxima']").first
-        seta.click() if seta.is_visible() else page.mouse.click(746, 748)
-        page.wait_for_timeout(1200)
-    page.wait_for_timeout(2000)
+        if seta.is_visible():
+            seta.click()
+        else:
+            page.mouse.click(746, 748)
+        page.wait_for_timeout(1000)
+    page.wait_for_timeout(1500)
 
 def filtrar_operadora(page, termo_busca):
     slicer_operadora = page.locator("div.slicer-container", has_text="Operadora").first
@@ -63,14 +65,18 @@ def filtrar_operadora(page, termo_busca):
         slicer_operadora.locator("div.slicer-dropdown-menu").first.click()
     else:
         page.locator("div.slicer-dropdown-menu").nth(0).click()
-    page.wait_for_timeout(1500)
+    page.wait_for_timeout(1000)
 
     caixa_busca = page.locator("input.searchInput:visible").first
     if caixa_busca.is_visible():
-        caixa_busca.fill(termo_busca)
+        caixa_busca.click()
+        page.wait_for_timeout(200)
+        caixa_busca.fill("")
+        caixa_busca.type(termo_busca, delay=40)
     else:
-        page.keyboard.type(termo_busca, delay=60)
-    page.wait_for_timeout(2000)
+        page.keyboard.type(termo_busca, delay=40)
+
+    page.wait_for_timeout(1500)
 
     item_filtrado = page.locator("div.slicerItemContainer:visible", has_text=termo_busca).first
     if item_filtrado.is_visible():
@@ -78,23 +84,28 @@ def filtrar_operadora(page, termo_busca):
     else:
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
-    page.wait_for_timeout(800)
+    page.wait_for_timeout(500)
 
     page.mouse.click(680, 25)
-    page.wait_for_timeout(3500)
+    page.wait_for_timeout(2500)
 
-def filtrar_periodo_painel1(page, plano_p1):
+def filtrar_periodo(page, plano_p1):
     slicer_periodo = page.locator("div.slicer-container", has_text="Período desejado").first
-    dropdown_alvo = slicer_periodo.locator("div.slicer-dropdown-menu").first if slicer_periodo.is_visible() else page.locator("div.slicer-dropdown-menu").nth(2)
-    dropdown_alvo.click()
-    page.wait_for_timeout(1500)
+    if slicer_periodo.is_visible():
+        dropdown_alvo = slicer_periodo.locator("div.slicer-dropdown-menu").first
+    else:
+        dropdown_alvo = page.locator("div.slicer-dropdown-menu").nth(2)
 
+    dropdown_alvo.click()
+    page.wait_for_timeout(1000)
+
+    # 2 cliques no 'Selecionar Tudo' (marca tudo -> desmarca tudo)
     for _ in range(2):
         sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
         if sel_tudo.is_visible():
             cb = sel_tudo.locator("div.slicerCheckbox").first
             (cb if cb.is_visible() else sel_tudo).click()
-            page.wait_for_timeout(2000)
+            page.wait_for_timeout(1500)
 
     box_sel = page.locator("div.slicerItemContainer:visible").first.bounding_box()
     lista_x = (box_sel["x"] + 50) if box_sel else 900
@@ -107,7 +118,7 @@ def filtrar_periodo_painel1(page, plano_p1):
         page.mouse.move(lista_x, lista_y)
         for _ in range(15):
             page.mouse.wheel(0, -300)
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(250)
 
         item_ano_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
         for _ in range(40):
@@ -115,7 +126,7 @@ def filtrar_periodo_painel1(page, plano_p1):
                 break
             page.mouse.move(lista_x, lista_y)
             page.mouse.wheel(0, 80)
-            page.wait_for_timeout(200)
+            page.wait_for_timeout(150)
             item_ano_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
 
         if not item_ano_row.is_visible():
@@ -124,7 +135,7 @@ def filtrar_periodo_painel1(page, plano_p1):
         if eh_ano_completo:
             cb_ano = item_ano_row.locator("div.slicerCheckbox").first
             (cb_ano if cb_ano.is_visible() else item_ano_row).click()
-            page.wait_for_timeout(600)
+            page.wait_for_timeout(400)
             continue
 
         if not eh_ano_corrente:
@@ -135,7 +146,7 @@ def filtrar_periodo_painel1(page, plano_p1):
                 box_a = item_ano_row.bounding_box()
                 if box_a:
                     page.mouse.click(box_a["x"] + 8, box_a["y"] + box_a["height"] / 2)
-            page.wait_for_timeout(1200)
+            page.wait_for_timeout(800)
 
         for mes in lista_meses:
             item_mes_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
@@ -144,29 +155,29 @@ def filtrar_periodo_painel1(page, plano_p1):
                     break
                 page.mouse.move(lista_x, lista_y)
                 page.mouse.wheel(0, 70)
-                page.wait_for_timeout(200)
+                page.wait_for_timeout(150)
                 item_mes_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
 
             if item_mes_row.is_visible():
                 cb_mes = item_mes_row.locator("div.slicerCheckbox").first
                 (cb_mes if cb_mes.is_visible() else item_mes_row).click()
-                page.wait_for_timeout(500)
+                page.wait_for_timeout(350)
 
         if not eh_ano_corrente:
             page.mouse.move(lista_x, lista_y)
             for _ in range(10):
                 page.mouse.wheel(0, -150)
-            page.wait_for_timeout(250)
+            page.wait_for_timeout(200)
 
             item_ano_aberto = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
             if item_ano_aberto.is_visible():
                 seta_recolher = item_ano_aberto.locator("div.expandCollapse, span.glyphicon-chevron-down, i.glyphicon-chevron-down").first
                 if seta_recolher.is_visible():
                     seta_recolher.click()
-                    page.wait_for_timeout(600)
+                    page.wait_for_timeout(400)
 
     page.mouse.click(680, 25)
-    page.wait_for_timeout(4000)
+    page.wait_for_timeout(3000)
 
 if st.button("Gerar Relatório PDF", type="primary"):
     if not registro.strip():
@@ -182,35 +193,35 @@ if st.button("Gerar Relatório PDF", type="primary"):
                 context = browser.new_context(viewport={"width": 1366, "height": 768}, locale="pt-BR")
                 page = context.new_page()
 
-                status_text.info("Abrindo Painel 1 e navegando até a Página 3...")
+                status_text.info("Carregando painel e aplicando filtros...")
                 page.goto(URL_PAINEL_1, timeout=60000)
-                page.wait_for_timeout(8000)
+                page.wait_for_timeout(6000)
 
                 ir_para_pagina(page, 1, 3)
                 filtrar_operadora(page, termo)
-                if not usar_periodo_padrao:
-                    filtrar_periodo_painel1(page, plano_p1)
 
-                img_p1_pag3 = "p1_pag3.png"
-                page.screenshot(path=img_p1_pag3, full_page=True)
+                if not usar_periodo_padrao:
+                    filtrar_periodo(page, plano_p1)
+
+                img_final = "relatorio_temp.png"
+                page.screenshot(path=img_final, full_page=True)
                 browser.close()
 
             pdf = FPDF(orientation="L", unit="mm", format="A4")
             pdf.add_page()
             pdf.set_font("Arial", "B", 11)
-            pdf.cell(0, 7, f"Relatorio Consolidado ANS - Operadora: {termo} | 1. Demandas NIP - Visao por UF", ln=True)
-            pdf.image(img_p1_pag3, x=10, y=18, w=277)
+            pdf.cell(0, 7, f"Relatorio ANS - Operadora: {termo} | Demandas NIP - Visao por UF", ln=True)
+            pdf.image(img_final, x=10, y=18, w=277)
 
             caminho_pdf = f"Relatorio_ANS_{termo.replace(' ', '_')}.pdf"
             pdf.output(caminho_pdf)
 
             status_text.empty()
-            st.success("Relatório gerado com sucesso!")
-            st.image(img_p1_pag3, caption="Painel 1 - Pág. 3 (Visão por UF)")
+            st.success("Relatório PDF gerado com sucesso!")
 
             with open(caminho_pdf, "rb") as f:
                 st.download_button(
-                    label="Baixar Relatório (PDF)",
+                    label="Baixar Relatório PDF",
                     data=f,
                     file_name=caminho_pdf,
                     mime="application/pdf"
