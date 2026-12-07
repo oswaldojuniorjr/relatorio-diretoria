@@ -210,7 +210,10 @@ if st.button("Gerar Relatório PDF", type="primary"):
             pdf = FPDF(orientation="L", unit="mm", format="A4")
             pdf.add_page()
             pdf.set_font("Arial", "B", 11)
-            pdf.cell(0, 7, f"Relatorio ANS - Operadora: {termo} | Demandas NIP - Visao por UF", ln=True)
+
+            periodo_texto = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
+            
+            pdf.cell(0, 7, f"Relatorio ANS - Operadora: {termo} | Período: {periodo_texto} | Demandas NIP - Visao por UF", ln=True)
             pdf.image(img_final, x=10, y=18, w=277)
 
             caminho_pdf = f"Relatorio_ANS_{termo.replace(' ', '_')}.pdf"
