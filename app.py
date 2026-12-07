@@ -33,7 +33,7 @@ with col_fim1:
 with col_fim2:
     ano_fim = st.selectbox("Ano Final:", ANOS_LISTA, index=len(ANOS_LISTA)-1, disabled=usar_periodo_padrao)
 
-URL_PAINEL_1 = "https://powerbi.com"
+URL_PAINEL_1 = "https://app.powerbi.com/view?r=eyJrIjoiYmJjOTgwYjUtYWU2YS00MTgzLWFmYzMtNjA0MTJhNDdjYWEzIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
 
 def gerar_plano_datas(m_ini, a_ini, m_fim, a_fim):
     idx_ini = MESES_LISTA.index(m_ini) + 1
