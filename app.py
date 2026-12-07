@@ -103,8 +103,7 @@ def filtrar_periodo_painel1_regra_nova(page, plano_p1):
     page.wait_for_timeout(2000)
     page.screenshot(path="debug_1_abriu.png")
 
-    # Passo 1: Clicar em 'Selecionar Tudo' -> marca tudo!
-    # Passo 2: Clicar novamente em 'Selecionar Tudo' -> desmarca tudo!
+    # Passo 1 e 2: 2 cliques no 'Selecionar Tudo' (marca tudo -> desmarca tudo)
     for _ in range(2):
         sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
         if sel_tudo.is_visible():
@@ -114,27 +113,42 @@ def filtrar_periodo_painel1_regra_nova(page, plano_p1):
 
     page.screenshot(path="debug_2_zerado.png")
 
-    box_d = dropdown_alvo.bounding_box()
-    lista_x = (box_d["x"] + 60) if box_d else 900
-    lista_y = (box_d["y"] + 90) if box_d else 290
+    # Coordenada central garantida dentro da lista suspensa aberta
+    box_sel = page.locator("div.slicerItemContainer:visible").first.bounding_box()
+    lista_x = (box_sel["x"] + 50) if box_sel else 900
+    lista_y = (box_sel["y"] + 80) if box_sel else 320
 
     for ano, lista_meses in plano_p1.items():
         eh_ano_corrente = (int(ano) == ANO_ATUAL)
+        eh_ano_completo = (len(lista_meses) == 12)
 
-        # Localiza a linha do ano na lista
+        # Rola de volta ao topo da lista antes de procurar cada ano
+        page.mouse.move(lista_x, lista_y)
+        for _ in range(15):
+            page.mouse.wheel(0, -300)
+        page.wait_for_timeout(400)
+
+        # Procura a linha do ano descendo devagar (80px por vez para não pular)
         item_ano_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
-        for _ in range(25):
+        for _ in range(40):
             if item_ano_row.is_visible():
                 break
             page.mouse.move(lista_x, lista_y)
-            page.mouse.wheel(0, 150)
-            page.wait_for_timeout(300)
+            page.mouse.wheel(0, 80)
+            page.wait_for_timeout(250)
             item_ano_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
 
         if not item_ano_row.is_visible():
             continue
 
-        # Passo 3: Se for ano anterior ao corrente (< 2026), clica na setinha para abrir o ano
+        # Se for ano inteiro (jan a dez), marca direto o checkbox do ano!
+        if eh_ano_completo:
+            cb_ano = item_ano_row.locator("div.slicerCheckbox").first
+            (cb_ano if cb_ano.is_visible() else item_ano_row).click()
+            page.wait_for_timeout(800)
+            continue
+
+        # Se for ano parcial anterior ao corrente (< 2026), clica na setinha para abrir
         if not eh_ano_corrente:
             seta_expandir = item_ano_row.locator("div.expandCollapse, span.glyphicon-chevron-right, i.glyphicon-chevron-right").first
             if seta_expandir.is_visible():
@@ -145,24 +159,29 @@ def filtrar_periodo_painel1_regra_nova(page, plano_p1):
                     page.mouse.click(box_a["x"] + 8, box_a["y"] + box_a["height"] / 2)
             page.wait_for_timeout(1500)
 
-        # Passo 3 e 4: Marca os meses do período um a um
+        # Marca mês a mês do ano parcial rolando em passos curtos (70px)
         for mes in lista_meses:
             item_mes_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
-            for _ in range(15):
+            for _ in range(25):
                 if item_mes_row.is_visible():
                     break
                 page.mouse.move(lista_x, lista_y)
-                page.mouse.wheel(0, 110)
-                page.wait_for_timeout(300)
+                page.mouse.wheel(0, 70)
+                page.wait_for_timeout(250)
                 item_mes_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
 
             if item_mes_row.is_visible():
                 cb_mes = item_mes_row.locator("div.slicerCheckbox").first
                 (cb_mes if cb_mes.is_visible() else item_mes_row).click()
-                page.wait_for_timeout(700)
+                page.wait_for_timeout(600)
 
-        # Se abriu um ano anterior, recolhe ele ao terminar para não duplicar meses caso avance para 2026
+        # Recolhe o ano parcial anterior após marcar seus meses
         if not eh_ano_corrente:
+            page.mouse.move(lista_x, lista_y)
+            for _ in range(10):
+                page.mouse.wheel(0, -150)
+            page.wait_for_timeout(300)
+
             item_ano_aberto = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
             if item_ano_aberto.is_visible():
                 seta_recolher = item_ano_aberto.locator("div.expandCollapse, span.glyphicon-chevron-down, i.glyphicon-chevron-down").first
