@@ -14,7 +14,7 @@ def instalar_navegador():
 instalar_navegador()
 
 st.title("Teste Isolado - Página 3 do Painel 1 (ANS)")
-st.write("Gera PDF apenas da Página 3 e exibe o passo a passo do filtro de período.")
+st.write("Gera PDF apenas da Página 3 usando a regra de ano corrente já aberto.")
 
 registro = st.text_input("Registro ANS ou Nome da Operadora:", value="343889")
 usar_periodo_padrao = st.checkbox("Manter o período padrão do painel (não alterar datas)", value=False)
@@ -91,8 +91,8 @@ def filtrar_operadora(page, termo_busca):
     page.mouse.click(680, 25)
     page.wait_for_timeout(4000)
 
-def filtrar_periodo_painel1_debug(page, plano_p1):
-    # 1. Abre o dropdown "Período desejado:"
+def filtrar_periodo_painel1_regra_nova(page, plano_p1):
+    # Abre o dropdown "Período desejado:"
     slicer_periodo = page.locator("div.slicer-container", has_text="Período desejado").first
     if slicer_periodo.is_visible():
         dropdown_alvo = slicer_periodo.locator("div.slicer-dropdown-menu").first
@@ -103,7 +103,8 @@ def filtrar_periodo_painel1_debug(page, plano_p1):
     page.wait_for_timeout(2000)
     page.screenshot(path="debug_1_abriu.png")
 
-    # 2. Dá 2 cliques pausados no checkbox de "Selecionar tudo"
+    # Passo 1: Clicar em 'Selecionar Tudo' -> marca tudo!
+    # Passo 2: Clicar novamente em 'Selecionar Tudo' -> desmarca tudo!
     for _ in range(2):
         sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
         if sel_tudo.is_visible():
@@ -117,8 +118,10 @@ def filtrar_periodo_painel1_debug(page, plano_p1):
     lista_x = (box_d["x"] + 60) if box_d else 900
     lista_y = (box_d["y"] + 90) if box_d else 290
 
-    # 3. Expande cada ano e marca mês a mês
     for ano, lista_meses in plano_p1.items():
+        eh_ano_corrente = (int(ano) == ANO_ATUAL)
+
+        # Localiza a linha do ano na lista
         item_ano_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
         for _ in range(25):
             if item_ano_row.is_visible():
@@ -131,15 +134,18 @@ def filtrar_periodo_painel1_debug(page, plano_p1):
         if not item_ano_row.is_visible():
             continue
 
-        seta_expandir = item_ano_row.locator("div.expandCollapse, span.glyphicon-chevron-right, i.glyphicon-chevron-right").first
-        if seta_expandir.is_visible():
-            seta_expandir.click()
-        else:
-            box_a = item_ano_row.bounding_box()
-            if box_a:
-                page.mouse.click(box_a["x"] + 8, box_a["y"] + box_a["height"] / 2)
-        page.wait_for_timeout(1500)
+        # Passo 3: Se for ano anterior ao corrente (< 2026), clica na setinha para abrir o ano
+        if not eh_ano_corrente:
+            seta_expandir = item_ano_row.locator("div.expandCollapse, span.glyphicon-chevron-right, i.glyphicon-chevron-right").first
+            if seta_expandir.is_visible():
+                seta_expandir.click()
+            else:
+                box_a = item_ano_row.bounding_box()
+                if box_a:
+                    page.mouse.click(box_a["x"] + 8, box_a["y"] + box_a["height"] / 2)
+            page.wait_for_timeout(1500)
 
+        # Passo 3 e 4: Marca os meses do período um a um
         for mes in lista_meses:
             item_mes_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
             for _ in range(15):
@@ -155,16 +161,18 @@ def filtrar_periodo_painel1_debug(page, plano_p1):
                 (cb_mes if cb_mes.is_visible() else item_mes_row).click()
                 page.wait_for_timeout(700)
 
-        item_ano_aberto = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
-        if item_ano_aberto.is_visible():
-            seta_recolher = item_ano_aberto.locator("div.expandCollapse, span.glyphicon-chevron-down, i.glyphicon-chevron-down").first
-            if seta_recolher.is_visible():
-                seta_recolher.click()
-                page.wait_for_timeout(800)
+        # Se abriu um ano anterior, recolhe ele ao terminar para não duplicar meses caso avance para 2026
+        if not eh_ano_corrente:
+            item_ano_aberto = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
+            if item_ano_aberto.is_visible():
+                seta_recolher = item_ano_aberto.locator("div.expandCollapse, span.glyphicon-chevron-down, i.glyphicon-chevron-down").first
+                if seta_recolher.is_visible():
+                    seta_recolher.click()
+                    page.wait_for_timeout(800)
 
     page.screenshot(path="debug_3_marcado.png")
 
-    # 4. Fecha o dropdown e aguarda atualizar
+    # Fecha o dropdown e aguarda o painel atualizar
     page.mouse.click(680, 25)
     page.wait_for_timeout(5000)
 
@@ -192,7 +200,7 @@ if st.button("Gerar Teste PDF (Apenas Pág. 3)", type="primary"):
 
                 if not usar_periodo_padrao:
                     status_text.info("Aplicando filtro de período...")
-                    filtrar_periodo_painel1_debug(page, plano_p1)
+                    filtrar_periodo_painel1_regra_nova(page, plano_p1)
 
                 img_p1_pag3 = "p1_pag3.png"
                 page.screenshot(path=img_p1_pag3, full_page=True)
