@@ -821,12 +821,13 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
     salvar_grafico_barras(eixo_x_idade, eixo_y_idade, "Demandas NIP por Faixa Etaria", img_graf_idade, cor="#1E4682")
     salvar_grafico_barras(eixo_x_sexo, eixo_y_sexo, "Demandas NIP por Sexo", img_graf_sexo, cor="#2E75B6")
 
-    periodo_desc = "Todos os anos (2023-2026)" if usar_padrao else ", ".join(f"{a}: {'/'.join(plano_datas[a])}" for a in anos_alvo)
-
+    # periodo_desc = "Todos os anos (2023-2026)" if usar_padrao else ", ".join(f"{a}: {'/'.join(plano_datas[a])}" for a in anos_alvo)
+    periodo_lido = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
+    
     return {
         "formato": "estatisticas_nip",
         "titulo": item["titulo_pdf"],
-        "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_desc}",
+        "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
         "conteudo": {
             "total_demandas": total_demandas,
             "tabela_idade": {"colunas": ["Faixa Etaria", "Qtd. Demandas", "%"], "linhas": linhas_idade},
