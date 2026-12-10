@@ -324,10 +324,10 @@ def regra_op_padrao_busca_texto(page, termo_busca, config):
 def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
     """
     Sequência direta para o Painel 2 (Página 23):
-    1. Abre o campo 'Operadora' (onde está escrito 'Todos');
-    2. Clica 1 vez em 'Selecionar tudo' para desmarcar todas as opções;
-    3. Digita o termo na busca e marca a operadora selecionada;
-    4. Fecha o filtro clicando fora.
+    1. Abre o campo 'Operadora' (3º dropdown, índice 2);
+    2. Clica 1 vez no 'Selecionar tudo' (primeiro item visível) para desmarcar tudo;
+    3. Digita a operadora na caixa de pesquisa;
+    4. Clica diretamente na 2ª linha visível (logo abaixo de 'Selecionar tudo').
     """
     # 1. Abre o campo 'Operadora' (3º dropdown da barra superior: índice 2)
     slicer_operadora = page.locator("div.slicer-container", has_text=re.compile(r"\bOperadora\b", re.I)).first
@@ -337,11 +337,10 @@ def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
         page.locator("div.slicer-dropdown-menu").nth(2).click()
     page.wait_for_timeout(1200)
 
-    # 2. Clica 1 vez no checkbox de 'Selecionar tudo' para desmarcar tudo
-    sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
-    if sel_tudo.is_visible():
-        cb_tudo = sel_tudo.locator("div.slicerCheckbox").first
-        (cb_tudo if cb_tudo.is_visible() else sel_tudo).click()
+    # 2. Clica 1 vez em 'Selecionar tudo' (que é sempre o 1º item visível: nth(0)) para desmarcar tudo
+    primeiro_item = page.locator("div.slicerItemContainer:visible").nth(0)
+    if primeiro_item.is_visible():
+        primeiro_item.click()
         page.wait_for_timeout(1500)
 
     # 3. Digita a operadora na barra de pesquisa
@@ -350,22 +349,20 @@ def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
         caixa_busca.click()
         page.wait_for_timeout(200)
         caixa_busca.fill("")
-        caixa_busca.type(termo_busca, delay=50)
+        caixa_busca.type(termo_busca, delay=60)
     else:
-        page.keyboard.type(termo_busca, delay=50)
-    page.wait_for_timeout(1800)
+        page.keyboard.type(termo_busca, delay=60)
+    page.wait_for_timeout(2000)
 
-    # 4. Marca a operadora encontrada na lista filtrada (ignorando a linha 'Selecionar tudo')
-    item_operadora = page.locator("div.slicerItemContainer:visible", has_text=termo_busca).filter(
-        has_not_text=re.compile("Selecionar tudo|Select all", re.I)
-    ).first
-
-    if item_operadora.is_visible():
-        cb_op = item_operadora.locator("div.slicerCheckbox").first
-        (cb_op if cb_op.is_visible() else item_operadora).click()
+    # 4. Após filtrar, o 1º item (nth(0)) é 'Selecionar tudo' e o 2º item (nth(1)) é a operadora!
+    segundo_item = page.locator("div.slicerItemContainer:visible").nth(1)
+    if segundo_item.is_visible():
+        cb_op = segundo_item.locator("div.slicerCheckbox").first
+        (cb_op if cb_op.is_visible() else segundo_item).click()
     else:
-        page.keyboard.press("ArrowDown")
-        page.keyboard.press("Enter")
+        # Fallback caso 'Selecionar tudo' suma ao filtrar e só reste 1 item
+        primeiro_item.click()
+
     page.wait_for_timeout(800)
 
     # 5. Fecha o dropdown clicando fora e aguarda o gráfico atualizar
