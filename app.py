@@ -203,7 +203,7 @@ CATALOGO_RELATORIO = [
 st.title("Gerador Modular de Relatórios ANS")
 
 registro = st.text_input("Registro ANS ou Nome da Operadora:", value="343889")
-#usar_periodo_padrao = st.checkbox("Manter o período padrão dos painéis (não alterar datas)", value=False)
+# usar_periodo_padrao = st.checkbox("Manter o período padrão dos painéis (não alterar datas)", value=False)
 usar_periodo_padrao = False
 
 col_ini1, col_ini2, col_fim1, col_fim2 = st.columns(4)
