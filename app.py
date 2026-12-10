@@ -1,20 +1,23 @@
- # Código estruturado para incluir paineis e páginas no pdf
-
+# Código estruturado em blocos para inclusão de links pdf, links planilhas, sites e power bi.
 
 
 import streamlit as st
 from playwright.sync_api import sync_playwright
 from fpdf import FPDF
+import pandas as pd
+import requests
+import pdfplumber
 import subprocess
 from datetime import datetime
 import re
 import tempfile
 import os
+import io
 
 # ==============================================================================
-# 1. CONFIGURAÇÃO INICIAL E CACHE DO NAVEGADOR
+# BLOCO 1: CONFIGURAÇÃO INICIAL E CACHE DO NAVEGADOR
 # ==============================================================================
-st.set_page_config(page_title="Gerador de Relatórios ANS", layout="centered")
+st.set_page_config(page_title="Gerador Modular de Relatórios ANS", layout="centered")
 
 @st.cache_resource
 def instalar_navegador():
@@ -23,63 +26,144 @@ def instalar_navegador():
 
 instalar_navegador()
 
+ANO_ATUAL = datetime.now().year
+MESES_LISTA = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+ANOS_LISTA = [str(a) for a in range(2023, ANO_ATUAL + 1)]
+
 # ==============================================================================
-# 2. CATÁLOGO DE PAINÉIS E PÁGINAS (ADICIONE NOVOS PAINÉIS/PÁGINAS AQUI)
+# BLOCO 2: CATÁLOGO DECLARATIVO DE FONTES E PÁGINAS DO RELATÓRIO
 # ==============================================================================
+# Cada item desta lista representa uma seção/página no PDF final.
+# Tipos suportados:
+#   - "powerbi"     : Navega no Power BI, aplica regras de filtros e tira print.
+#   - "site_print"  : Abre uma URL comum, fecha avisos e tira print da tela/área.
+#   - "pdf_texto"   : Baixa um PDF público, extrai textos filtrados e formata parágrafos.
+#   - "tabela_dados": Lê um Excel (.xlsx) ou CSV público, filtra e desenha tabela.
 
 URL_PAINEL_1 = "https://app.powerbi.com/view?r=eyJrIjoiNTdmZTY1OWEtYmY5ZC00M2NjLTkyN2YtOTQ4NjA5NTZlMTZkIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
 
-ANO_ATUAL = datetime.now().year
-
-# Cada dicionário abaixo representa uma página no relatório PDF final.
-# Para expandir no futuro, basta duplicar um bloco e ajustar os parâmetros.
-CATALOGO_PAGINAS = [
+CATALOGO_RELATORIO = [
+    # --- ITEM 1: ATIVO E FUNCIONANDO (PAINEL 1 - PÁG. 3) ---
     {
         "id": "p1_pag3",
+        "tipo": "powerbi",
         "nome_menu": "Painel 1 - Pág. 3: Demandas NIP - Visão por UF",
         "titulo_pdf": "Demandas NIP - Visao por UF",
-        "url": URL_PAINEL_1,
-        "pagina": 3,
-        "tem_selecionar_tudo": True,     # Se o filtro possui opção 'Selecionar tudo'
-        "ano_aberto_padrao": ANO_ATUAL,  # Qual ano já vem expandido ao abrir o filtro (ou None)
-        "idx_dropdown_periodo": 2,       # Posição fallback do dropdown de período (0-indexed)
-        "ativo_por_padrao": True
+        "ativo_por_padrao": True,
+        "config": {
+            "url": URL_PAINEL_1,
+            "pagina": 3,
+            "regra_operadora": "padrao_busca_texto",
+            "regra_periodo": "arvore_ano_mes",
+            "params_periodo": {
+                "tem_selecionar_tudo": True,
+                "ano_aberto_padrao": ANO_ATUAL,
+                "idx_dropdown_periodo": 2
+            },
+            # Lista opcional de filtros extras da página (ex: UF, Porte, etc.)
+            "filtros_extras": []
+        }
     },
+
+    # --- ITEM 2: ATIVO E FUNCIONANDO (PAINEL 1 - PÁG. 4) ---
     {
         "id": "p1_pag4",
         "nome_menu": "Painel 1 - Pág. 4: Histórico - Quantitativo de Demandas NIP",
         "titulo_pdf": "Historico - Quantitativo de Demandas NIP",
-        "url": URL_PAINEL_1,
-        "pagina": 4,
-        "tem_selecionar_tudo": True,
-        "ano_aberto_padrao": 2023,       # Na Pág. 4, o ano de 2023 vem aberto por padrão
-        "idx_dropdown_periodo": 1,
-        "ativo_por_padrao": True
-    }
-    # EXEMPLO PARA ADICIONAR UM NOVO PAINEL NO FUTURO:
+        "ativo_por_padrao": True,
+        "config": {
+            "url": URL_PAINEL_1,
+            "pagina": 4,
+            "regra_operadora": "padrao_busca_texto",
+            "regra_periodo": "arvore_ano_mes",
+            "params_periodo": {
+                "tem_selecionar_tudo": True,
+                "ano_aberto_padrao": 2023,
+                "idx_dropdown_periodo": 1
+            },
+            "filtros_extras": []
+        }
+    },
+
+    # ==========================================================================
+    # MODELOS PRONTOS PARA EXPANSÃO FUTURA (DESCOMENTE E PREENCHA QUANDO QUISER)
+    # ==========================================================================
+
+    # --- MODELO A: NOVO PAINEL POWER BI COM FILTRO EXTRA ---
     # {
     #     "id": "p2_pag1",
-    #     "nome_menu": "Painel 2 - Pág. 1: Novo Indicador ANS",
-    #     "titulo_pdf": "Novo Indicador ANS",
-    #     "url": "https://powerbi.com",
-    #     "pagina": 1,
-    #     "tem_selecionar_tudo": True,
-    #     "ano_aberto_padrao": None,
-    #     "idx_dropdown_periodo": 1,
-    #     "ativo_por_padrao": False
+    #     "tipo": "powerbi",
+    #     "nome_menu": "Painel 2 - Pág. 1: Garantia de Atendimento",
+    #     "titulo_pdf": "Garantia de Atendimento - Indicadores",
+    #     "ativo_por_padrao": False,
+    #     "config": {
+    #         "url": "https://powerbi.com",
+    #         "pagina": 1,
+    #         "regra_operadora": "padrao_busca_texto",
+    #         "regra_periodo": "arvore_ano_mes", # ou "lista_simples" (criada na Parte 2)
+    #         "params_periodo": {
+    #             "tem_selecionar_tudo": True,
+    #             "ano_aberto_padrao": None,
+    #             "idx_dropdown_periodo": 1
+    #         },
+    #         "filtros_extras": [
+    #             {"regra": "dropdown_simples", "titulo_slicer": "Porte", "valor": "Grande"}
+    #         ]
+    #     }
+    # },
+
+    # --- MODELO B: PRINT DE UM SITE EXTERNO (EX: PORTAL ANS) ---
+    # {
+    #     "id": "site_ans_1",
+    #     "tipo": "site_print",
+    #     "nome_menu": "Site ANS: Dados Cadastrais Públicos",
+    #     "titulo_pdf": "Consulta Cadastral - Portal ANS",
+    #     "ativo_por_padrao": False,
+    #     "config": {
+    #         "url": "https://www.gov.br",
+    #         "seletor_recorte": None, # Ex: "div.conteudo-principal" para recortar só uma área
+    #         "espera_ms": 3000
+    #     }
+    # },
+
+    # --- MODELO C: LEITURA E EXTRAÇÃO DE TEXTO DE UM PDF PÚBLICO ---
+    # {
+    #     "id": "pdf_externo_1",
+    #     "tipo": "pdf_texto",
+    #     "nome_menu": "PDF Público: Nota Técnica / Boletim",
+    #     "titulo_pdf": "Resumo Extraido de Boletim PDF",
+    #     "ativo_por_padrao": False,
+    #     "config": {
+    #         "url": "https://exemplo.com",
+    #         "paginas":,           # Páginas do PDF externo a serem lidas (None = todas)
+    #         "filtrar_por_registro": True # Se True, extrai apenas parágrafos que citam a operadora
+    #     }
+    # },
+
+    # --- MODELO D: TABELA DE PLANILHA EXCEL OU CSV PÚBLICO ---
+    # {
+    #     "id": "excel_externo_1",
+    #     "tipo": "tabela_dados",
+    #     "nome_menu": "Planilha Pública: Dados Econômico-Financeiros",
+    #     "titulo_pdf": "Indicadores Financeiros (Base Publica)",
+    #     "ativo_por_padrao": False,
+    #     "config": {
+    #         "url": "https://exemplo.com", # Aceita .xlsx ou .csv
+    #         "aba_excel": 0,                                     # Nome ou índice da aba (se Excel)
+    #         "coluna_operadora": "REGISTRO_ANS",                 # Nome da coluna para filtrar operadora
+    #         "colunas_exibir": ["COMPETENCIA", "RECEITA", "DESPESA", "RESULTADO"],
+    #         "max_linhas": 25
+    #     }
     # }
 ]
 
 # ==============================================================================
-# 3. INTERFACE DO USUÁRIO (STREAMLIT)
+# BLOCO 3: INTERFACE DO USUÁRIO (STREAMLIT)
 # ==============================================================================
 st.title("Gerador Modular de Relatórios ANS")
 
 registro = st.text_input("Registro ANS ou Nome da Operadora:", value="343889")
-usar_periodo_padrao = st.checkbox("Manter o período padrão de cada painel (não alterar datas)", value=False)
-
-MESES_LISTA = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
-ANOS_LISTA = [str(a) for a in range(2023, ANO_ATUAL + 1)]
+usar_periodo_padrao = st.checkbox("Manter o período padrão dos painéis (não alterar datas)", value=False)
 
 col_ini1, col_ini2, col_fim1, col_fim2 = st.columns(4)
 with col_ini1:
@@ -91,18 +175,14 @@ with col_fim1:
 with col_fim2:
     ano_fim = st.selectbox("Ano Final:", ANOS_LISTA, index=len(ANOS_LISTA)-1, disabled=usar_periodo_padrao)
 
-# Seleção dinâmica das páginas que irão compor o PDF final
-st.subheader("Páginas para incluir no PDF:")
-paginas_selecionadas = []
-for item in CATALOGO_PAGINAS:
+st.subheader("Selecione os blocos para compor o PDF:")
+itens_selecionados = []
+for item in CATALOGO_RELATORIO:
     if st.checkbox(item["nome_menu"], value=item["ativo_por_padrao"], key=item["id"]):
-        paginas_selecionadas.append(item)
+        itens_selecionados.append(item)
 
-# ==============================================================================
-# 4. FUNÇÕES AUXILIARES DE DATAS E LEITURA DE TELA
-# ==============================================================================
 def gerar_plano_datas(m_ini, a_ini, m_fim, a_fim):
-    """Mapeia cada ano do intervalo escolhido aos seus respectivos meses."""
+    """Mapeia cada ano do intervalo selecionado aos seus respectivos meses."""
     idx_ini = MESES_LISTA.index(m_ini) + 1
     idx_fim = MESES_LISTA.index(m_fim) + 1
     y_ini, y_fim = int(a_ini), int(a_fim)
@@ -117,52 +197,23 @@ def gerar_plano_datas(m_ini, a_ini, m_fim, a_fim):
         plano[str(y)] = [MESES_LISTA[m - 1] for m in range(m_start, m_end + 1)]
     return plano
 
-def ler_periodo_selecionado(page):
-    """Captura o texto exibido no filtro 'Período desejado' para o cabeçalho do PDF."""
-    slicer_periodo = page.locator("div.slicer-container", has_text=re.compile("Período desejado|Período|Competência", re.I)).first
-    texto_el = slicer_periodo.locator("div.slicer-restatement").first
-    return texto_el.inner_text().strip() if texto_el.is_visible() else "Nao identificado"
-
-
 # ==============================================================================
-# 5. MOTOR DE AUTOMAÇÃO PLAYWRIGHT (NAVEGAÇÃO E FILTROS ADAPTÁVEIS)
+# BLOCO 4: REGRAS MODULARES DO POWER BI
 # ==============================================================================
-def ir_para_pagina(page, pagina_atual, pagina_destino):
-    """
-    Navega até a página desejada dentro do painel atual.
-    Suporta tanto avançar quanto retroceder caso a ordem do catálogo varie.
-    """
-    diferenca = pagina_destino - pagina_atual
-    if diferenca == 0:
-        return
 
-    seletor_seta = (
-        "i.glyphicon-chevron-right, button[aria-label*='Next'], button[aria-label*='Próxima']"
-        if diferenca > 0
-        else "i.glyphicon-chevron-left, button[aria-label*='Previous'], button[aria-label*='Anterior']"
-    )
-
-    for _ in range(abs(diferenca)):
-        seta = page.locator(seletor_seta).first
-        if seta.is_visible():
-            seta.click()
-        else:
-            # Coordenada fallback da seta de avanço no rodapé do Power BI
-            page.mouse.click(746 if diferenca > 0 else 620, 748)
-        page.wait_for_timeout(1000)
-
-    page.wait_for_timeout(1500)
-
-def filtrar_operadora(page, termo_busca):
-    """Localiza o filtro de Operadora (ou Operadora/Administradora) e seleciona o termo."""
-    slicer_operadora = page.locator("div.slicer-container", has_text=re.compile("Operadora", re.I)).first
+# ------------------------------------------------------------------------------
+# 4.1 REGRAS DE SELEÇÃO DE OPERADORA
+# ------------------------------------------------------------------------------
+def regra_op_padrao_busca_texto(page, termo_busca, config):
+    """Abre o slicer 'Operadora', digita o registro/nome e seleciona o resultado."""
+    titulo_slicer = config.get("titulo_slicer_operadora", "Operadora")
+    slicer_operadora = page.locator("div.slicer-container", has_text=re.compile(titulo_slicer, re.I)).first
     if slicer_operadora.is_visible():
         slicer_operadora.locator("div.slicer-dropdown-menu").first.click()
     else:
         page.locator("div.slicer-dropdown-menu").nth(0).click()
     page.wait_for_timeout(1000)
 
-    # Digita o código ANS ou nome da operadora na caixa de pesquisa
     caixa_busca = page.locator("input.searchInput:visible").first
     if caixa_busca.is_visible():
         caixa_busca.click()
@@ -174,7 +225,6 @@ def filtrar_operadora(page, termo_busca):
 
     page.wait_for_timeout(1500)
 
-    # Seleciona o resultado filtrado
     item_filtrado = page.locator("div.slicerItemContainer:visible", has_text=termo_busca).first
     if item_filtrado.is_visible():
         item_filtrado.click()
@@ -183,21 +233,51 @@ def filtrar_operadora(page, termo_busca):
         page.keyboard.press("Enter")
     page.wait_for_timeout(500)
 
-    # Fecha o dropdown clicando fora e aguarda os dados carregarem
     page.mouse.click(680, 25)
     page.wait_for_timeout(2500)
 
-def filtrar_periodo_adaptavel(page, plano_datas, config_pagina):
-    """
-    Aplica o filtro de período com rolagem contínua e centralizada dentro
-    da janela do dropdown, garantindo a localização de anos como 2024 em
-    qualquer página do painel.
-    """
-    tem_sel_tudo = config_pagina.get("tem_selecionar_tudo", True)
-    ano_aberto = config_pagina.get("ano_aberto_padrao", None)
-    idx_fallback = config_pagina.get("idx_dropdown_periodo", 1)
+REGRAS_OPERADORA = {
+    "padrao_busca_texto": regra_op_padrao_busca_texto,
+}
 
-    # 1. Abre o dropdown de período
+# ------------------------------------------------------------------------------
+# 4.2 UTILITÁRIOS DE ROLAGEM DO DROPDOWN DE PERÍODO
+# ------------------------------------------------------------------------------
+def obter_geometria_popup(page):
+    """Calcula o centro e o limite inferior da janela suspensa aberta."""
+    popup = page.locator("div.slicer-dropdown-popup:visible").first
+    box = popup.bounding_box() if popup.is_visible() else None
+    if box:
+        return box["x"] + (box["width"] / 2), box["y"] + (box["height"] / 2), box["y"] + box["height"] - 25
+    return 400, 320, 450
+
+def rolar_ate_item(page, regex_texto, lista_x, lista_y, passo_y=50, max_tentativas=45, pegar_ultimo=False):
+    """Rola suavemente dentro do popup até o item ficar visível na tela."""
+    alvo = page.locator("div.slicerItemContainer:visible", has_text=regex_texto)
+    item = alvo.last if pegar_ultimo else alvo.first
+
+    for _ in range(max_tentativas):
+        if item.is_visible():
+            return item
+        page.mouse.move(lista_x, lista_y)
+        page.mouse.wheel(0, passo_y)
+        page.wait_for_timeout(120)
+        item = alvo.last if pegar_ultimo else alvo.first
+    return item
+
+# ------------------------------------------------------------------------------
+# 4.3 REGRAS DE SELEÇÃO DE PERÍODO E FILTROS EXTRAS
+# ------------------------------------------------------------------------------
+def regra_periodo_arvore_ano_mes(page, plano_datas, params):
+    """
+    Regra padrão validada (Págs. 3 e 4): zera via 'Selecionar tudo', recolhe
+    eventuais anos históricos abertos e navega em rolagem contínua para marcar
+    anos inteiros ou meses específicos.
+    """
+    tem_sel_tudo = params.get("tem_selecionar_tudo", True)
+    ano_aberto = params.get("ano_aberto_padrao", None)
+    idx_fallback = params.get("idx_dropdown_periodo", 1)
+
     slicer_periodo = page.locator("div.slicer-container", has_text=re.compile("Período desejado|Período|Competência", re.I)).first
     if slicer_periodo.is_visible():
         dropdown_alvo = slicer_periodo.locator("div.slicer-dropdown-menu").first
@@ -207,7 +287,6 @@ def filtrar_periodo_adaptavel(page, plano_datas, config_pagina):
     dropdown_alvo.click()
     page.wait_for_timeout(1000)
 
-    # 2. Dá 2 cliques em 'Selecionar tudo' para zerar a seleção (quando aplicável)
     if tem_sel_tudo:
         for _ in range(2):
             sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
@@ -216,41 +295,24 @@ def filtrar_periodo_adaptavel(page, plano_datas, config_pagina):
                 (cb if cb.is_visible() else sel_tudo).click()
                 page.wait_for_timeout(1200)
 
-    # 3. Calcula o centro exato da janela suspensa aberta (funciona em qualquer posição da tela)
-    popup = page.locator("div.slicer-dropdown-popup:visible").first
-    box_popup = popup.bounding_box() if popup.is_visible() else None
-    if box_popup:
-        lista_x = box_popup["x"] + (box_popup["width"] / 2)
-        lista_y = box_popup["y"] + (box_popup["height"] / 2)
-        limite_inferior_popup = box_popup["y"] + box_popup["height"] - 25
-    else:
-        lista_x, lista_y, limite_inferior_popup = 400, 320, 450
+    lista_x, lista_y, limite_inf = obter_geometria_popup(page)
 
-    # Função auxiliar interna para garantir que a linha encontrada não esteja cortada na borda inferior
-    def centralizar_se_na_borda(locator_item):
-        box_it = locator_item.bounding_box()
-        if box_it and box_it["y"] > limite_inferior_popup:
+    def centralizar_se_na_borda(item):
+        box_it = item.bounding_box()
+        if box_it and box_it["y"] > limite_inf:
             page.mouse.move(lista_x, lista_y)
             page.mouse.wheel(0, 50)
             page.wait_for_timeout(150)
 
-    # 4. Garante que a rolagem comece no topo absoluto uma única vez
+    # Garante rolagem no topo absoluto uma única vez
     page.mouse.move(lista_x, lista_y)
     for _ in range(15):
         page.mouse.wheel(0, -300)
     page.wait_for_timeout(250)
 
-    # 5. Se existe um ano histórico aberto por padrão (ex: 2023 na Pág. 4), recolhe a árvore dele
+    # Recolhe árvore de ano histórico que já vem aberta por padrão (ex: 2023 na Pág. 4)
     if ano_aberto and ano_aberto != ANO_ATUAL:
-        item_aberto = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano_aberto}$")).first
-        for _ in range(30):
-            if item_aberto.is_visible():
-                break
-            page.mouse.move(lista_x, lista_y)
-            page.mouse.wheel(0, 50)
-            page.wait_for_timeout(100)
-            item_aberto = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano_aberto}$")).first
-
+        item_aberto = rolar_ate_item(page, re.compile(f"^{ano_aberto}$"), lista_x, lista_y, max_tentativas=30)
         if item_aberto.is_visible():
             centralizar_se_na_borda(item_aberto)
             seta_recolher = item_aberto.locator("div.expandCollapse, span.glyphicon-chevron-down, i.glyphicon-chevron-down").first
@@ -263,35 +325,24 @@ def filtrar_periodo_adaptavel(page, plano_datas, config_pagina):
             page.wait_for_timeout(500)
         ano_aberto = None
 
-    # 6. Percorre os anos em ordem cronológica descendo continuamente (sem voltar ao topo)
+    # Percorre os anos em ordem cronológica descendo continuamente
     for ano in sorted(plano_datas.keys(), key=int):
         lista_meses = plano_datas[ano]
         este_ano_ja_esta_aberto = (ano_aberto is not None and int(ano) == int(ano_aberto))
         eh_ano_completo = (len(lista_meses) == 12)
 
-        # Rola em passos curtos (50px) até encontrar a linha do ano
-        item_ano_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
-        for _ in range(50):
-            if item_ano_row.is_visible():
-                break
-            page.mouse.move(lista_x, lista_y)
-            page.mouse.wheel(0, 50)
-            page.wait_for_timeout(120)
-            item_ano_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
-
+        item_ano_row = rolar_ate_item(page, re.compile(f"^{ano}$"), lista_x, lista_y, max_tentativas=50)
         if not item_ano_row.is_visible():
             continue
 
         centralizar_se_na_borda(item_ano_row)
 
-        # Se todos os 12 meses forem necessários, marca o checkbox direto no ano
         if eh_ano_completo:
             cb_ano = item_ano_row.locator("div.slicerCheckbox").first
             (cb_ano if cb_ano.is_visible() else item_ano_row).click()
             page.wait_for_timeout(400)
             continue
 
-        # Expande a árvore do ano se for parcial e ainda estiver fechada
         if not este_ano_ja_esta_aberto:
             seta_expandir = item_ano_row.locator("div.expandCollapse, span.glyphicon-chevron-right, i.glyphicon-chevron-right").first
             if seta_expandir.is_visible():
@@ -302,52 +353,350 @@ def filtrar_periodo_adaptavel(page, plano_datas, config_pagina):
                     page.mouse.click(box_a["x"] + 8, box_a["y"] + box_a["height"] / 2)
             page.wait_for_timeout(700)
 
-        # Marca mês a mês descendo suavemente
         for mes in lista_meses:
-            item_mes_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
-            for _ in range(30):
-                if item_mes_row.is_visible():
-                    break
-                page.mouse.move(lista_x, lista_y)
-                page.mouse.wheel(0, 45)
-                page.wait_for_timeout(120)
-                item_mes_row = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{mes}$", re.I)).last
-
+            item_mes_row = rolar_ate_item(page, re.compile(f"^{mes}$", re.I), lista_x, lista_y, passo_y=45, max_tentativas=30, pegar_ultimo=True)
             if item_mes_row.is_visible():
                 centralizar_se_na_borda(item_mes_row)
                 cb_mes = item_mes_row.locator("div.slicerCheckbox").first
                 (cb_mes if cb_mes.is_visible() else item_mes_row).click()
                 page.wait_for_timeout(300)
 
-        # Recolhe o ano parcial após selecionar os meses para não poluir a lista para o próximo ano
         if not este_ano_ja_esta_aberto:
-            page.mouse.move(lista_x, lista_y)
-            for _ in range(10):
-                page.mouse.wheel(0, -80)
-                page.wait_for_timeout(80)
-                item_ano_aberto = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
-                if item_ano_aberto.is_visible():
-                    break
-
-            item_ano_aberto = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
+            item_ano_aberto = rolar_ate_item(page, re.compile(f"^{ano}$"), lista_x, lista_y, passo_y=-80, max_tentativas=10)
             if item_ano_aberto.is_visible():
                 seta_recolher = item_ano_aberto.locator("div.expandCollapse, span.glyphicon-chevron-down, i.glyphicon-chevron-down").first
                 if seta_recolher.is_visible():
                     seta_recolher.click()
                     page.wait_for_timeout(350)
 
-    # 7. Fecha o dropdown clicando fora e aguarda o painel atualizar
     page.mouse.click(680, 25)
     page.wait_for_timeout(3000)
 
+def regra_periodo_lista_simples(page, plano_datas, params):
+    """Modelo para painéis onde o período é apenas uma lista plana (ex: 2024, 2025)."""
+    titulo = params.get("titulo_slicer", "Ano")
+    slicer = page.locator("div.slicer-container", has_text=re.compile(titulo, re.I)).first
+    if slicer.is_visible():
+        slicer.locator("div.slicer-dropdown-menu").first.click()
+        page.wait_for_timeout(800)
+        for ano in plano_datas.keys():
+            item = page.locator("div.slicerItemContainer:visible", has_text=re.compile(f"^{ano}$")).first
+            if item.is_visible():
+                item.click()
+                page.wait_for_timeout(300)
+        page.mouse.click(680, 25)
+        page.wait_for_timeout(2000)
+
+REGRAS_PERIODO = {
+    "arvore_ano_mes": regra_periodo_arvore_ano_mes,
+    "lista_simples": regra_periodo_lista_simples,
+}
+
+def regra_filtro_dropdown_simples(page, filtro_cfg):
+    """Abre um slicer extra pelo título informado e clica no valor desejado."""
+    slicer = page.locator("div.slicer-container", has_text=re.compile(filtro_cfg["titulo_slicer"], re.I)).first
+    if slicer.is_visible():
+        slicer.locator("div.slicer-dropdown-menu").first.click()
+        page.wait_for_timeout(800)
+        item = page.locator("div.slicerItemContainer:visible", has_text=re.compile(filtro_cfg["valor"], re.I)).first
+        if item.is_visible():
+            item.click()
+            page.wait_for_timeout(400)
+        page.mouse.click(680, 25)
+        page.wait_for_timeout(2000)
+
+REGRAS_FILTROS_EXTRAS = {
+    "dropdown_simples": regra_filtro_dropdown_simples,
+}
+
 # ==============================================================================
-# 6. ORQUESTRADOR PRINCIPAL E GERAÇÃO DO PDF CONSOLIDADO
+# BLOCO 5: MOTORES ESPECIALISTAS DE EXTRAÇÃO
 # ==============================================================================
-if st.button("Gerar Relatório PDF", type="primary"):
+
+def ir_para_pagina_pbi(page, pagina_atual, pagina_destino):
+    """Avança ou retrocede páginas dentro de um painel Power BI."""
+    diferenca = pagina_destino - pagina_atual
+    if diferenca == 0:
+        return
+
+    seletor = (
+        "i.glyphicon-chevron-right, button[aria-label*='Next'], button[aria-label*='Próxima']"
+        if diferenca > 0
+        else "i.glyphicon-chevron-left, button[aria-label*='Previous'], button[aria-label*='Anterior']"
+    )
+
+    for _ in range(abs(diferenca)):
+        seta = page.locator(seletor).first
+        if seta.is_visible():
+            seta.click()
+        else:
+            page.mouse.click(746 if diferenca > 0 else 620, 748)
+        page.wait_for_timeout(1000)
+    page.wait_for_timeout(1500)
+
+# ------------------------------------------------------------------------------
+# MOTOR 1: POWER BI
+# ------------------------------------------------------------------------------
+def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta_temp, estado_nav):
+    """Processa uma página do Power BI usando as regras definidas no catálogo."""
+    cfg = item["config"]
+
+    # Só recarrega o navegador se mudou de painel (URL diferente)
+    if cfg["url"] != estado_nav["url_atual"]:
+        page.goto(cfg["url"], timeout=60000)
+        page.wait_for_timeout(6000)
+        estado_nav["url_atual"] = cfg["url"]
+        estado_nav["pagina_atual"] = 1
+
+    # Navega até a página desejada
+    ir_para_pagina_pbi(page, estado_nav["pagina_atual"], cfg["pagina"])
+    estado_nav["pagina_atual"] = cfg["pagina"]
+
+    # 1. Aplica regra de Operadora
+    fn_op = REGRAS_OPERADORA.get(cfg.get("regra_operadora", "padrao_busca_texto"))
+    if fn_op:
+        fn_op(page, termo_op, cfg)
+
+    # 2. Aplica regra de Período (se não estiver usando o padrão do painel)
+    if not usar_padrao:
+        fn_per = REGRAS_PERIODO.get(cfg.get("regra_periodo", "arvore_ano_mes"))
+        if fn_per:
+            fn_per(page, plano_datas, cfg.get("params_periodo", {}))
+
+    # 3. Aplica Filtros Extras (caso existam na configuração da página)
+    for filtro_extra in cfg.get("filtros_extras", []):
+        fn_extra = REGRAS_FILTROS_EXTRAS.get(filtro_extra.get("regra"))
+        if fn_extra:
+            fn_extra(page, filtro_extra)
+
+    # 4. Lê o período aplicado na tela para compor o cabeçalho do PDF
+    slicer_per = page.locator("div.slicer-container", has_text=re.compile("Período desejado|Período|Competência", re.I)).first
+    texto_el = slicer_per.locator("div.slicer-restatement").first
+    periodo_lido = texto_el.inner_text().strip() if texto_el.is_visible() else "Padrao do painel"
+
+    # 5. Salva o print na pasta temporária
+    caminho_img = os.path.join(pasta_temp, f"{item['id']}.png")
+    page.screenshot(path=caminho_img, full_page=True)
+
+    return {
+        "formato": "imagem",
+        "titulo": item["titulo_pdf"],
+        "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
+        "conteudo": caminho_img
+    }
+
+# ------------------------------------------------------------------------------
+# MOTOR 2: PRINT DE SITE EXTERNO
+# ------------------------------------------------------------------------------
+def executar_motor_site(page, item, termo_op, pasta_temp, estado_nav):
+    """Abre um site público comum e tira print da tela inteira ou de uma área."""
+    cfg = item["config"]
+    page.goto(cfg["url"], timeout=60000)
+    page.wait_for_timeout(cfg.get("espera_ms", 3000))
+
+    # Reseta o estado do Power BI caso o próximo item do catálogo volte para um painel BI
+    estado_nav["url_atual"] = None
+    estado_nav["pagina_atual"] = 1
+
+    # Tenta fechar banners comuns de cookies para não sujar o print
+    btn_cookie = page.locator("button:has-text('Aceitar'), button:has-text('Concordo'), button:has-text('Accept')").first
+    if btn_cookie.is_visible():
+        btn_cookie.click()
+        page.wait_for_timeout(500)
+
+    caminho_img = os.path.join(pasta_temp, f"{item['id']}.png")
+    seletor_recorte = cfg.get("seletor_recorte")
+
+    if seletor_recorte and page.locator(seletor_recorte).first.is_visible():
+        page.locator(seletor_recorte).first.screenshot(path=caminho_img)
+    else:
+        page.screenshot(path=caminho_img, full_page=True)
+
+    return {
+        "formato": "imagem",
+        "titulo": item["titulo_pdf"],
+        "subtitulo": f"Referencia: {termo_op} | Fonte: Site Publico",
+        "conteudo": caminho_img
+    }
+
+# ------------------------------------------------------------------------------
+# MOTOR 3: LEITURA E EXTRAÇÃO DE TEXTO DE PDF PÚBLICO
+# ------------------------------------------------------------------------------
+def executar_motor_pdf_texto(item, termo_op):
+    """Baixa um PDF público e extrai textos (opcionalmente filtrando pelo registro)."""
+    cfg = item["config"]
+    resposta = requests.get(cfg["url"], timeout=30)
+    resposta.raise_for_status()
+
+    paginas_alvo = cfg.get("paginas") # Ex: [1, 2] ou None para ler todas
+    filtrar_reg = cfg.get("filtrar_por_registro", False)
+    blocos_texto = []
+
+    with pdfplumber.open(io.BytesIO(resposta.content)) as pdf_ext:
+        for idx, pag in enumerate(pdf_ext.pages, start=1):
+            if paginas_alvo and idx not in paginas_alvo:
+                continue
+            texto_pag = pag.extract_text() or ""
+            if filtrar_reg:
+                # Mantém apenas linhas/parágrafos que citam a operadora
+                linhas_filtradas = [ln for ln in texto_pag.split("\n") if termo_op.lower() in ln.lower()]
+                if linhas_filtradas:
+                    blocos_texto.append(f"[Pag. {idx}] " + "\n".join(linhas_filtradas))
+            else:
+                blocos_texto.append(f"[Pag. {idx}]\n{texto_pag}")
+
+    texto_final = "\n\n".join(blocos_texto) if blocos_texto else f"Nenhum registro encontrado para '{termo_op}' neste documento."
+
+    return {
+        "formato": "texto",
+        "titulo": item["titulo_pdf"],
+        "subtitulo": f"Operadora: {termo_op} | Extraido de Documento PDF Publico",
+        "conteudo": texto_final
+    }
+
+# ------------------------------------------------------------------------------
+# MOTOR 4: LEITURA E FORMATAÇÃO DE TABELA EXCEL / CSV PÚBLICO
+# ------------------------------------------------------------------------------
+def executar_motor_tabela_dados(item, termo_op):
+    """Lê Excel (.xlsx) ou CSV público, filtra pela operadora e prepara tabela."""
+    cfg = item["config"]
+    url = cfg["url"]
+
+    # Detecta automaticamente se é CSV ou Excel
+    if url.lower().endswith(".csv"):
+        df = pd.read_csv(url, sep=None, engine="python")
+    else:
+        df = pd.read_excel(url, sheet_name=cfg.get("aba_excel", 0))
+
+    # Filtra pela coluna da operadora (se configurada)
+    col_op = cfg.get("coluna_operadora")
+    if col_op and col_op in df.columns:
+        df = df[df[col_op].astype(str).str.contains(termo_op, case=False, na=False)]
+
+    # Seleciona apenas as colunas desejadas e limita o número de linhas
+    cols_exibir = cfg.get("colunas_exibir")
+    if cols_exibir:
+        cols_validas = [c for c in cols_exibir if c in df.columns]
+        if cols_validas:
+            df = df[cols_validas]
+
+    df = df.head(cfg.get("max_linhas", 25)).fillna("-")
+
+    return {
+        "formato": "tabela",
+        "titulo": item["titulo_pdf"],
+        "subtitulo": f"Operadora: {termo_op} | Total de registros exibidos: {len(df)}",
+        "conteudo": {
+            "colunas": list(df.columns),
+            "linhas": df.astype(str).values.tolist()
+        }
+    }
+
+# ==============================================================================
+# BLOCO 6: RENDERIZADOR UNIVERSAL DE PDF (IMAGENS, TEXTOS E TABELAS)
+# ==============================================================================
+
+def limpar_texto_pdf(texto):
+    """Converte caracteres para latin-1 evitando falhas de codificação na fonte Arial do FPDF."""
+    return str(texto).encode("latin-1", "ignore").decode("latin-1")
+
+def desenhar_cabecalho_pagina(pdf, titulo, subtitulo):
+    """Desenha o cabeçalho padrão no topo de cada nova página A4 Paisagem."""
+    pdf.add_page()
+    pdf.set_font("Arial", "B", 11)
+    pdf.set_text_color(20, 40, 80)
+    pdf.cell(0, 6, limpar_texto_pdf(titulo), ln=True)
+
+    pdf.set_font("Arial", "", 9)
+    pdf.set_text_color(90, 90, 90)
+    pdf.cell(0, 5, limpar_texto_pdf(subtitulo), ln=True)
+
+    # Linha divisória discreta abaixo do cabeçalho
+    pdf.set_draw_color(200, 200, 200)
+    pdf.line(10, 22, 287, 22)
+    pdf.ln(3)
+    pdf.set_text_color(0, 0, 0)
+
+def renderizar_bloco_no_pdf(pdf, resultado_bloco):
+    """
+    Recebe o dicionário padronizado de qualquer motor e desenha no PDF
+    conforme o formato: 'imagem', 'texto' ou 'tabela'.
+    """
+    formato = resultado_bloco["formato"]
+    titulo = resultado_bloco["titulo"]
+    subtitulo = resultado_bloco["subtitulo"]
+    conteudo = resultado_bloco["conteudo"]
+
+    desenhar_cabecalho_pagina(pdf, titulo, subtitulo)
+
+    # --- 1. RENDERIZAÇÃO DE IMAGEM (POWER BI OU PRINT DE SITE) ---
+    if formato == "imagem":
+        pdf.image(conteudo, x=10, y=24, w=277)
+
+    # --- 2. RENDERIZAÇÃO DE TEXTO EXTRAÍDO DE PDF PÚBLICO ---
+    elif formato == "texto":
+        pdf.set_xy(10, 25)
+        pdf.set_font("Arial", "", 10)
+        texto_limpo = limpar_texto_pdf(conteudo)
+        # multi_cell quebra linhas e cria novas páginas automaticamente se o texto for longo
+        pdf.multi_cell(w=277, h=5.5, txt=texto_limpo)
+
+    # --- 3. RENDERIZAÇÃO DE TABELA EXCEL / CSV PÚBLICO ---
+    elif formato == "tabela":
+        colunas = conteudo["colunas"]
+        linhas = conteudo["linhas"]
+
+        if not colunas or not linhas:
+            pdf.set_xy(10, 26)
+            pdf.set_font("Arial", "I", 10)
+            pdf.cell(0, 8, "Nenhum dado encontrado para os filtros informados.", ln=True)
+            return
+
+        # Calcula largura igualitária das colunas dentro da área útil (277 mm)
+        largura_total = 277.0
+        largura_col = largura_total / len(colunas)
+        altura_linha = 6.5
+
+        def desenhar_cabecalho_tabela():
+            pdf.set_fill_color(30, 70, 130)
+            pdf.set_text_color(255, 255, 255)
+            pdf.set_font("Arial", "B", 8.5)
+            for col in colunas:
+                txt_col = limpar_texto_pdf(col)[:30]
+                pdf.cell(largura_col, altura_linha + 1, txt_col, border=1, align="C", fill=True)
+            pdf.ln()
+            pdf.set_text_color(0, 0, 0)
+            pdf.set_font("Arial", "", 8.5)
+
+        pdf.set_xy(10, 25)
+        desenhar_cabecalho_tabela()
+
+        for idx_linha, linha in enumerate(linhas):
+            # Se chegar perto da borda inferior (190 mm), quebra página e repete cabeçalho
+            if pdf.get_y() > 190:
+                desenhar_cabecalho_pagina(pdf, f"{titulo} (Continuacao)", subtitulo)
+                pdf.set_xy(10, 25)
+                desenhar_cabecalho_tabela()
+
+            # Efeito zebrado suave nas linhas pares
+            preencher = (idx_linha % 2 == 1)
+            if preencher:
+                pdf.set_fill_color(242, 245, 250)
+
+            for valor in linha:
+                txt_val = limpar_texto_pdf(valor)[:35]
+                pdf.cell(largura_col, altura_linha, txt_val, border=1, align="C", fill=preencher)
+            pdf.ln()
+
+# ==============================================================================
+# BLOCO 7: ORQUESTRADOR PRINCIPAL E GERAÇÃO DO PDF FINAL
+# ==============================================================================
+
+if st.button("Gerar Relatório Consolidado (PDF)", type="primary"):
     if not registro.strip():
-        st.warning("Por favor, digite o registro ou nome da operadora.")
-    elif not paginas_selecionadas:
-        st.warning("Selecione pelo menos uma página para incluir no relatório.")
+        st.warning("Por favor, digite o registro ANS ou nome da operadora.")
+    elif not itens_selecionados:
+        st.warning("Selecione pelo menos um bloco para compor o relatório.")
     else:
         termo = registro.strip()
         plano_datas = gerar_plano_datas(mes_ini, ano_ini, mes_fim, ano_fim)
@@ -355,82 +704,74 @@ if st.button("Gerar Relatório PDF", type="primary"):
         barra_progresso = st.progress(0)
 
         try:
-            # Cria um diretório temporário que limpa todos os prints ao sair do bloco 'with'
+            # Cria diretório temporário que apaga todos os prints automaticamente ao finalizar
             with tempfile.TemporaryDirectory() as pasta_temp:
-                capturas_realizadas = []
+                resultados_finais = []
+                total_etapas = len(itens_selecionados)
 
-                with sync_playwright() as p:
-                    browser = p.chromium.launch(headless=True)
-                    context = browser.new_context(viewport={"width": 1366, "height": 768}, locale="pt-BR")
-                    page = context.new_page()
+                # Verifica se algum item selecionado precisa de navegador (Power BI ou Site)
+                precisa_navegador = any(it["tipo"] in ("powerbi", "site_print") for it in itens_selecionados)
 
-                    url_atual = None
-                    pagina_atual = 1
-                    total_etapas = len(paginas_selecionadas)
+                playwright_ctx = sync_playwright().start() if precisa_navegador else None
+                browser = None
+                page = None
 
-                    # Percorre dinamicamente todas as páginas marcadas pelo usuário no menu
-                    for idx, config in enumerate(paginas_selecionadas):
-                        status_text.info(f"Processando ({idx + 1}/{total_etapas}): {config['nome_menu']}...")
+                try:
+                    if precisa_navegador:
+                        browser = playwright_ctx.chromium.launch(headless=True)
+                        context = browser.new_context(viewport={"width": 1366, "height": 768}, locale="pt-BR")
+                        page = context.new_page()
 
-                        # Só recarrega o navegador se a página pertencer a um painel (URL) diferente
-                        if config["url"] != url_atual:
-                            page.goto(config["url"], timeout=60000)
-                            page.wait_for_timeout(6000)
-                            url_atual = config["url"]
-                            pagina_atual = 1
+                    # Controla a URL e página atual para evitar recarregar o mesmo painel à toa
+                    estado_nav = {"url_atual": None, "pagina_atual": 1}
 
-                        # Navega até a página alvo dentro do painel atual
-                        ir_para_pagina(page, pagina_atual, config["pagina"])
-                        pagina_atual = config["pagina"]
+                    for idx, item in enumerate(itens_selecionados):
+                        status_text.info(f"Processando ({idx + 1}/{total_etapas}): {item['nome_menu']}...")
+                        tipo = item["tipo"]
 
-                        # Aplica o filtro da operadora
-                        filtrar_operadora(page, termo)
+                        # Roteia para o motor especialista correspondente
+                        if tipo == "powerbi":
+                            res = executar_motor_powerbi(
+                                page, item, termo, plano_datas, usar_periodo_padrao, pasta_temp, estado_nav
+                            )
+                        elif tipo == "site_print":
+                            res = executar_motor_site(
+                                page, item, termo, pasta_temp, estado_nav
+                            )
+                        elif tipo == "pdf_texto":
+                            res = executar_motor_pdf_texto(item, termo)
+                        elif tipo == "tabela_dados":
+                            res = executar_motor_tabela_dados(item, termo)
+                        else:
+                            raise ValueError(f"Tipo de bloco desconhecido no catálogo: {tipo}")
 
-                        # Aplica o filtro de período caso o usuário não tenha marcado 'manter padrão'
-                        if not usar_periodo_padrao:
-                            filtrar_periodo_adaptavel(page, plano_datas, config)
-
-                        # Lê o período exibido na tela e salva o print na pasta temporária
-                        periodo_lido = ler_periodo_selecionado(page)
-                        caminho_img = os.path.join(pasta_temp, f"{config['id']}.png")
-                        page.screenshot(path=caminho_img, full_page=True)
-
-                        capturas_realizadas.append({
-                            "titulo": config["titulo_pdf"],
-                            "periodo": periodo_lido,
-                            "imagem": caminho_img
-                        })
-
+                        resultados_finais.append(res)
                         barra_progresso.progress((idx + 1) / total_etapas)
 
-                    browser.close()
+                finally:
+                    # Garante que o navegador seja fechado mesmo se ocorrer algum erro no meio
+                    if browser:
+                        browser.close()
+                    if playwright_ctx:
+                        playwright_ctx.stop()
 
-                # --- MONTAGEM DO PDF FINAL ---
-                status_text.info("Montando o arquivo PDF final...")
+                # --- MONTAGEM DO PDF FINAL USANDO O RENDERIZADOR UNIVERSAL ---
+                status_text.info("Montando o documento PDF final...")
                 pdf = FPDF(orientation="L", unit="mm", format="A4")
+                pdf.set_auto_page_break(auto=True, margin=15)
 
-                for cap in capturas_realizadas:
-                    pdf.add_page()
-                    pdf.set_font("Arial", "B", 11)
-                    # Converte caracteres para latin-1 evitando falhas de codificação no FPDF
-                    titulo_pdf = cap["titulo"].encode("latin-1", "ignore").decode("latin-1")
-                    periodo_texto = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
+                for bloco_res in resultados_finais:
+                    renderizar_bloco_no_pdf(pdf, bloco_res)
 
-                    pdf.cell(
-                        0, 7,
-                        f"Relatorio ANS - Operadora: {termo} | Periodo: {periodo_texto} | {titulo_pdf}",
-                        ln=True
-                    )
-                    pdf.image(cap["imagem"], x=10, y=18, w=277)
-
-                # Salva o PDF em bytes na memória para o botão de download do Streamlit
-                pdf_bytes = bytes(pdf.output())
+                # Exporta o PDF em memória para o botão de download
+                saida_pdf = pdf.output()
+                pdf_bytes = bytes(saida_pdf) if isinstance(saida_pdf, (bytes, bytearray)) else saida_pdf.encode("latin-1")
 
             barra_progresso.empty()
             status_text.empty()
-            st.success(f"Relatório gerado com sucesso ({len(capturas_realizadas)} página(s))!")
+            st.success(f"Relatório consolidado gerado com sucesso ({len(resultados_finais)} bloco(s))!")
 
-            nome_arquivo = f"Relatorio_ANS_{termo.replace(' ', '_')}.pdf"
+            nome_arquivo = f"Relatorio_Consolidado_ANS_{termo.replace(' ', '_')}.pdf"
             st.download_button(
                 label="Baixar Relatório PDF Completo",
                 data=pdf_bytes,
@@ -441,5 +782,4 @@ if st.button("Gerar Relatório PDF", type="primary"):
         except Exception as e:
             barra_progresso.empty()
             status_text.empty()
-            st.error(f"Erro durante a execução: {e}")
-
+            st.error(f"Erro durante a geração do relatório: {e}")
