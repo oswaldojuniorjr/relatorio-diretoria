@@ -322,6 +322,10 @@ def regra_op_padrao_busca_texto(page, termo_busca, config):
     page.wait_for_timeout(2500)
 
 def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
+
+    # Se for código numérico com zeros à esquerda (ex: '005711'), converte para '5711'
+    termo_painel2 = termo_busca.strip().lstrip("0") if termo_busca.strip().isdigi
+    
     """
     Sequência corrigida para o Painel 2 (Página 23):
     1. Localiza o texto 'Operadora' visível na barra superior e clica 32px abaixo
@@ -357,10 +361,10 @@ def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
         campo_pesquisa.click()
         page.wait_for_timeout(200)
         campo_pesquisa.fill("")
-        campo_pesquisa.press_sequentially(termo_busca, delay=60)
+        campo_pesquisa.press_sequentially(termo_painel2, delay=60)
     else:
         page.keyboard.press("Shift+Tab")
-        page.keyboard.type(termo_busca, delay=60)
+        page.keyboard.type(termo_painel2, delay=60)
 
     page.wait_for_timeout(1800)
 
