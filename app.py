@@ -45,6 +45,8 @@ ANOS_LISTA = [str(a) for a in range(2023, ANO_ATUAL+1)]
 #   - "tabela_dados": Lê um Excel (.xlsx) ou CSV público, filtra e desenha tabela.
 
 URL_PAINEL_1 = "https://app.powerbi.com/view?r=eyJrIjoiNTdmZTY1OWEtYmY5ZC00M2NjLTkyN2YtOTQ4NjA5NTZlMTZkIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
+URL_PAINEL_2 = "https://app.powerbi.com/view?r=eyJrIjoiM2EyNGY3OGItNWZmYy00ZTJkLWI5YjAtMWU3OTFlZWNmNTYxIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
+
 URL_PDF_1 = "https://www.gov.br/ans/pt-br/acesso-a-informacao/transparencia-e-prestacao-de-contas/prestacao-de-contas/Relatorio_anual_de_gestao__RAG_2025_r07.pdf"
 URL_NIP_PDA_2023 = "https://dadosabertos.ans.gov.br/FTP/PDA/demandas_dos_consumidores_nip/pda-013-demandas_dos_consumidores_nip-2023.csv"
 URL_NIP_PDA_2024 = "https://dadosabertos.ans.gov.br/FTP/PDA/demandas_dos_consumidores_nip/pda-013-demandas_dos_consumidores_nip-2024.csv"
@@ -117,7 +119,24 @@ CATALOGO_RELATORIO = [
         }
     },
 
- # --- ITEM 4: TABELA 4.15 DO RELATÓRIO ANUAL DE GESTÃO (PDF PÚBLICO) ---
+    # --- ITEM 4: PAINEL 2 - PÁGINA 23 (INDICADORES DE RESULTADO) ---
+    {
+        "id": "p2_pag23",
+        "tipo": "powerbi",
+        "nome_menu": "Painel 2 - Pág. 23: Indicadores de Resultado (Margem de Lucro Líquido)",
+        "titulo_pdf": "Indicadores de Resultado - Margem de Lucro Liquido",
+        "ativo_por_padrao": True,
+        "config": {
+            "url": URL_PAINEL_2,
+            "pagina": 23,
+            "regra_operadora": "desmarcar_tudo_e_buscar",  
+            "regra_periodo": None,                   # Esta página não possui filtro de período
+            "filtros_extras": []
+        }
+    },
+
+    
+ # --- ITEM 5: TABELA 4.15 DO RELATÓRIO ANUAL DE GESTÃO (PDF PÚBLICO) ---
     {
         "id": "rag_2025_tab_4_15",
         "tipo": "pdf_tabela",
@@ -132,7 +151,7 @@ CATALOGO_RELATORIO = [
         }
     },
 
- # --- ITEM 5: ESTATÍSTICAS DE DEMANDAS NIP (DADOS ABERTOS CSV ANS) ---
+ # --- ITEM 6: ESTATÍSTICAS DE DEMANDAS NIP (DADOS ABERTOS CSV ANS) ---
     {
         "id": "csv_nip_estatisticas",
         "tipo": "csv_estatisticas_nip",
@@ -302,9 +321,57 @@ def regra_op_padrao_busca_texto(page, termo_busca, config):
     page.mouse.click(680, 25)
     page.wait_for_timeout(2500)
 
+def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
+    """
+    Regra para painéis onde todas as operadoras vêm marcadas por padrão (ex: Painel 2):
+    abre o dropdown, clica 1x em 'Selecionar tudo' para desmarcar tudo, busca e marca a operadora.
+    """
+    titulo_slicer = config.get("titulo_slicer_operadora", "Operadora")
+    slicer_operadora = page.locator("div.slicer-container", has_text=re.compile(titulo_slicer, re.I)).first
+    if slicer_operadora.is_visible():
+        slicer_operadora.locator("div.slicer-dropdown-menu").first.click()
+    else:
+        page.locator("div.slicer-dropdown-menu").nth(2).click()
+    page.wait_for_timeout(1000)
+
+    # 1. Clica 1 vez em 'Selecionar tudo' para desmarcar todas as operadoras
+    sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
+    if sel_tudo.is_visible():
+        cb = sel_tudo.locator("div.slicerCheckbox").first
+        (cb if cb.is_visible() else sel_tudo).click()
+        page.wait_for_timeout(1200)
+
+    # 2. Digita o registro ou nome na caixa de pesquisa
+    caixa_busca = page.locator("input.searchInput:visible").first
+    if caixa_busca.is_visible():
+        caixa_busca.click()
+        page.wait_for_timeout(200)
+        caixa_busca.fill("")
+        caixa_busca.type(termo_busca, delay=40)
+    else:
+        page.keyboard.type(termo_busca, delay=40)
+
+    page.wait_for_timeout(1500)
+
+    # 3. Marca a operadora filtrada
+    item_filtrado = page.locator("div.slicerItemContainer:visible", has_text=termo_busca).first
+    if item_filtrado.is_visible():
+        cb_item = item_filtrado.locator("div.slicerCheckbox").first
+        (cb_item if cb_item.is_visible() else item_filtrado).click()
+    else:
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+    page.wait_for_timeout(500)
+
+    # 4. Fecha o dropdown clicando no topo vazio e aguarda os gráficos atualizarem
+    page.mouse.click(680, 25)
+    page.wait_for_timeout(3000)
+
 REGRAS_OPERADORA = {
     "padrao_busca_texto": regra_op_padrao_busca_texto,
+    "desmarcar_tudo_e_buscar": regra_op_desmarcar_tudo_e_buscar,
 }
+
 
 # ------------------------------------------------------------------------------
 # 4.2 UTILITÁRIOS DE ROLAGEM DO DROPDOWN DE PERÍODO
@@ -519,9 +586,10 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
     if fn_op:
         fn_op(page, termo_op, cfg)
 
-    # 2. Aplica regra de Período (se não estiver usando o padrão do painel)
-    if not usar_padrao:
-        fn_per = REGRAS_PERIODO.get(cfg.get("regra_periodo", "arvore_ano_mes"))
+    # 2. Aplica regra de Período (apenas se a página possuir filtro de período configurado)
+    regra_per_nome = cfg.get("regra_periodo")
+    if not usar_padrao and regra_per_nome:
+        fn_per = REGRAS_PERIODO.get(regra_per_nome)
         if fn_per:
             fn_per(page, plano_datas, cfg.get("params_periodo", {}))
 
@@ -531,12 +599,15 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
         if fn_extra:
             fn_extra(page, filtro_extra)
 
-    # 4. Lê o período aplicado na tela para compor o cabeçalho do PDF
-    slicer_per = page.locator("div.slicer-container", has_text=re.compile("Período desejado|Período|Competência", re.I)).first
-    texto_el = slicer_per.locator("div.slicer-restatement").first
-    periodo_lido = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"          
-                  # periodo_lido = texto_el.inner_text().strip()  if texto_el.is_visible()  else "Padrao do painel"
-
+    # 4. Lê o período aplicado na tela (ou define rótulo padrão se a página não tiver filtro de data)
+    if regra_per_nome:
+        slicer_per = page.locator("div.slicer-container", has_text=re.compile("Período desejado|Período|Competência", re.I)).first
+        texto_el = slicer_per.locator("div.slicer-restatement").first
+        periodo_lido = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
+        # periodo_lido = texto_el.inner_text().strip() if texto_el.is_visible() else "Padrao do painel"
+    else:
+        periodo_lido = "Serie Historica"
+    
     # 5. Salva o print na pasta temporária
     caminho_img = os.path.join(pasta_temp, f"{item['id']}.png")
     page.screenshot(path=caminho_img, full_page=True)
