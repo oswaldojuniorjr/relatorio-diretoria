@@ -323,51 +323,48 @@ def regra_op_padrao_busca_texto(page, termo_busca, config):
 
 def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
     """
-    Sequência direta para o Painel 2 (Página 23):
-    1. Abre o campo 'Operadora' (3º dropdown, índice 2);
-    2. Clica 1 vez no 'Selecionar tudo' (primeiro item visível) para desmarcar tudo;
-    3. Digita a operadora na caixa de pesquisa;
-    4. Clica diretamente na 2ª linha visível (logo abaixo de 'Selecionar tudo').
+    Passo a passo exato validado pelas telas da Página 23 (Painel 2):
+    1. Abre o dropdown 'Operadora' (3º filtro da barra superior: índice 2);
+    2. Clica 1 vez na caixinha de 'Selecionar tudo' para desmarcar tudo;
+    3. Digita o código/nome da operadora na barra 'Pesquisar';
+    4. Marca a única caixinha que sobra na lista filtrada e fecha o menu.
     """
-    # 1. Abre o campo 'Operadora' (3º dropdown da barra superior: índice 2)
-    slicer_operadora = page.locator("div.slicer-container", has_text=re.compile(r"\bOperadora\b", re.I)).first
+    # 1. Abre o campo 'Operadora' (3º dropdown da esquerda para a direita -> índice 2)
+    slicer_operadora = page.locator("div.slicer-container", has_text=re.compile(r"^\s*Operadora\s*$", re.I)).first
     if slicer_operadora.is_visible():
         slicer_operadora.locator("div.slicer-dropdown-menu").first.click()
     else:
         page.locator("div.slicer-dropdown-menu").nth(2).click()
     page.wait_for_timeout(1200)
 
-    # 2. Clica 1 vez em 'Selecionar tudo' (que é sempre o 1º item visível: nth(0)) para desmarcar tudo
-    primeiro_item = page.locator("div.slicerItemContainer:visible").nth(0)
-    if primeiro_item.is_visible():
-        primeiro_item.click()
-        page.wait_for_timeout(1500)
+    # 2. Clica 1 vez na caixinha do 'Selecionar tudo' para desmarcar todas as operadoras
+    sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo", re.I)).first
+    if sel_tudo.is_visible():
+        cb_tudo = sel_tudo.locator("div.slicerCheckbox").first
+        (cb_tudo if cb_tudo.is_visible() else sel_tudo).click()
+        page.wait_for_timeout(1200)
 
-    # 3. Digita a operadora na barra de pesquisa
+    # 3. Clica na barra 'Pesquisar' e digita o código da operadora
     caixa_busca = page.locator("input.searchInput:visible").first
-    if caixa_busca.is_visible():
-        caixa_busca.click()
-        page.wait_for_timeout(200)
-        caixa_busca.fill("")
-        caixa_busca.type(termo_busca, delay=60)
-    else:
-        page.keyboard.type(termo_busca, delay=60)
-    page.wait_for_timeout(2000)
+    caixa_busca.click()
+    page.wait_for_timeout(200)
+    caixa_busca.fill("")
+    caixa_busca.press_sequentially(termo_busca, delay=60)
+    page.wait_for_timeout(1500)
 
-    # 4. Após filtrar, o 1º item (nth(0)) é 'Selecionar tudo' e o 2º item (nth(1)) é a operadora!
-    segundo_item = page.locator("div.slicerItemContainer:visible").nth(1)
-    if segundo_item.is_visible():
-        cb_op = segundo_item.locator("div.slicerCheckbox").first
-        (cb_op if cb_op.is_visible() else segundo_item).click()
+    # 4. Como 'Selecionar tudo' desaparece após filtrar, marca a primeira (e única) caixinha visível
+    item_filtrado = page.locator("div.slicerItemContainer:visible", has_text=re.compile(re.escape(termo_busca), re.I)).first
+    if item_filtrado.is_visible():
+        cb_op = item_filtrado.locator("div.slicerCheckbox").first
+        (cb_op if cb_op.is_visible() else item_filtrado).click()
     else:
-        # Fallback caso 'Selecionar tudo' suma ao filtrar e só reste 1 item
-        primeiro_item.click()
+        page.locator("div.slicerItemContainer:visible div.slicerCheckbox").first.click()
 
     page.wait_for_timeout(800)
 
-    # 5. Fecha o dropdown clicando fora e aguarda o gráfico atualizar
+    # 5. Fecha o dropdown clicando na área vazia superior e aguarda o gráfico atualizar
     page.mouse.click(680, 25)
-    page.wait_for_timeout(3500)
+    page.wait_for_timeout(3000)
 
 REGRAS_OPERADORA = {
     "padrao_busca_texto": regra_op_padrao_busca_texto,
