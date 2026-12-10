@@ -473,7 +473,8 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
     # 4. Lê o período aplicado na tela para compor o cabeçalho do PDF
     slicer_per = page.locator("div.slicer-container", has_text=re.compile("Período desejado|Período|Competência", re.I)).first
     texto_el = slicer_per.locator("div.slicer-restatement").first
-    periodo_lido = texto_el.inner_text().strip() # if texto_el.is_visible()  else "Padrao do painel"
+    periodo_lido = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"          
+                  # periodo_lido = texto_el.inner_text().strip()  if texto_el.is_visible()  else "Padrao do painel"
 
     # 5. Salva o print na pasta temporária
     caminho_img = os.path.join(pasta_temp, f"{item['id']}.png")
