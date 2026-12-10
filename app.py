@@ -28,7 +28,7 @@ instalar_navegador()
 
 ANO_ATUAL = datetime.now().year
 MESES_LISTA = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
-ANOS_LISTA = [str(a) for a in range(2023, ANO_ATUAL + 1)]
+ANOS_LISTA = [str(a) for a in range(2023, ANO_ATUAL)]
 
 # ==============================================================================
 # BLOCO 2: CATÁLOGO DECLARATIVO DE FONTES E PÁGINAS DO RELATÓRIO
@@ -56,7 +56,7 @@ CATALOGO_RELATORIO = [
             "regra_operadora": "padrao_busca_texto",
             "regra_periodo": "arvore_ano_mes",
             "params_periodo": {
-                "tem_selecionar_tudo": True,
+                "cliques_selecionar_tudo": 2,    # 2 cliques na Pág. 3
                 "ano_aberto_padrao": ANO_ATUAL,
                 "idx_dropdown_periodo": 2
             },
@@ -78,9 +78,30 @@ CATALOGO_RELATORIO = [
             "regra_operadora": "padrao_busca_texto",
             "regra_periodo": "arvore_ano_mes",
             "params_periodo": {
-                "tem_selecionar_tudo": True,
+                "cliques_selecionar_tudo": 2,    # 2 cliques na Pág. 4
                 "ano_aberto_padrao": 2023,
                 "idx_dropdown_periodo": 1
+            },
+            "filtros_extras": []
+        }
+    },
+
+ # --- ITEM 3: NOVO! PAINEL 1 - PÁG. 6 ---
+    {
+        "id": "p1_pag6",
+        "tipo": "powerbi",
+        "nome_menu": "Painel 1 - Pág. 6: Visão por Operadora",
+        "titulo_pdf": "Visao por Operadora - Demandas x Beneficiarios",
+        "ativo_por_padrao": True,
+        "config": {
+            "url": URL_PAINEL_1,
+            "pagina": 6,
+            "regra_operadora": "padrao_busca_texto",
+            "regra_periodo": "arvore_ano_mes",
+            "params_periodo": {
+                "cliques_selecionar_tudo": 1,    # Apenas 1 clique na Pág. 6!
+                "ano_aberto_padrao": None,       # Todos os anos vêm recolhidos
+                "idx_dropdown_periodo": 4        # É o 5º dropdown da esquerda para a direita (índice 4)
             },
             "filtros_extras": []
         }
@@ -170,11 +191,11 @@ col_ini1, col_ini2, col_fim1, col_fim2 = st.columns(4)
 with col_ini1:
     mes_ini = st.selectbox("Mês Inicial:", MESES_LISTA, index=0, disabled=usar_periodo_padrao)
 with col_ini2:
-    ano_ini = st.selectbox("Ano Inicial:", ANOS_LISTA, index=len(ANOS_LISTA)-1, disabled=usar_periodo_padrao)
+    ano_ini = st.selectbox("Ano Inicial:", ANOS_LISTA, index=len(ANOS_LISTA), disabled=usar_periodo_padrao)
 with col_fim1:
     mes_fim = st.selectbox("Mês Final:", MESES_LISTA, index=4, disabled=usar_periodo_padrao)
 with col_fim2:
-    ano_fim = st.selectbox("Ano Final:", ANOS_LISTA, index=len(ANOS_LISTA)-1, disabled=usar_periodo_padrao)
+    ano_fim = st.selectbox("Ano Final:", ANOS_LISTA, index=len(ANOS_LISTA), disabled=usar_periodo_padrao)
 
 st.subheader("Selecione os blocos para compor o PDF:")
 itens_selecionados = []
@@ -270,12 +291,8 @@ def rolar_ate_item(page, regex_texto, lista_x, lista_y, passo_y=50, max_tentativ
 # 4.3 REGRAS DE SELEÇÃO DE PERÍODO E FILTROS EXTRAS
 # ------------------------------------------------------------------------------
 def regra_periodo_arvore_ano_mes(page, plano_datas, params):
-    """
-    Regra padrão validada (Págs. 3 e 4): zera via 'Selecionar tudo', recolhe
-    eventuais anos históricos abertos e navega em rolagem contínua para marcar
-    anos inteiros ou meses específicos.
-    """
-    tem_sel_tudo = params.get("tem_selecionar_tudo", True)
+
+    qtd_cliques_sel_tudo = params.get("cliques_selecionar_tudo", 2)
     ano_aberto = params.get("ano_aberto_padrao", None)
     idx_fallback = params.get("idx_dropdown_periodo", 1)
 
@@ -288,13 +305,13 @@ def regra_periodo_arvore_ano_mes(page, plano_datas, params):
     dropdown_alvo.click()
     page.wait_for_timeout(1000)
 
-    if tem_sel_tudo:
-        for _ in range(2):
-            sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
-            if sel_tudo.is_visible():
-                cb = sel_tudo.locator("div.slicerCheckbox").first
-                (cb if cb.is_visible() else sel_tudo).click()
-                page.wait_for_timeout(1200)
+    # Executa exatamente a quantidade de cliques configurada (0, 1 ou 2)
+    for _ in range(qtd_cliques_sel_tudo):
+        sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
+        if sel_tudo.is_visible():
+            cb = sel_tudo.locator("div.slicerCheckbox").first
+            (cb if cb.is_visible() else sel_tudo).click()
+            page.wait_for_timeout(1200)
 
     lista_x, lista_y, limite_inf = obter_geometria_popup(page)
 
