@@ -118,9 +118,9 @@ CATALOGO_RELATORIO = [
         "ativo_por_padrao": True,
         "config": {
             "url": URL_PDF_1,
-            "pagina": 126,               # Página do arquivo PDF onde está a Tabela 4.15
-            "indice_tabela": 0,          # Primeira tabela da página 126
-            "texto_intro": "Abaixo, temos o total de demandas de reclamacao cadastradas."
+            "pagina": 122,               # Página do arquivo PDF onde está a Tabela 4.15
+            "indice_tabela": 0,          # Primeira tabela da página 122
+            "texto_intro": "Abaixo, temos o total de demandas de reclamação cadastradas."
         }
     },
 
