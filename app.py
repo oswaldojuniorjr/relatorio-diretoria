@@ -324,7 +324,7 @@ def regra_op_padrao_busca_texto(page, termo_busca, config):
 def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
 
     # Se for código numérico com zeros à esquerda (ex: '005711'), converte para '5711'
-    termo_painel2 = termo_busca.strip().lstrip("0") if termo_busca.strip().isdigi
+    termo_painel2 = termo_busca.strip().lstrip("0") if termo_busca.strip().isdigit() else termo_busca.strip()
     
     """
     Sequência corrigida para o Painel 2 (Página 23):
