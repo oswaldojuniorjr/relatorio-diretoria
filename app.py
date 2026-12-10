@@ -323,53 +323,60 @@ def regra_op_padrao_busca_texto(page, termo_busca, config):
 
 def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
     """
-    Construída exatamente com a mesma lógica das funções validadas do Painel 1:
-    1. Localiza o container pelo título 'Operadora' e abre o dropdown;
-    2. Clica 1 vez no checkbox de 'Selecionar tudo' para desmarcar tudo;
-    3. Digita o termo na caixa de pesquisa usando .type();
-    4. Clica no checkbox da operadora encontrada e fecha o dropdown.
+    Passo a passo corrigido para o Painel 2 (Página 23):
+    1. Localiza o slicer exato cujo título é 'Operadora' e abre o dropdown;
+    2. Clica no texto 'Selecionar tudo' para desmarcar todas as caixinhas;
+    3. Digita o código/nome na busca;
+    4. Clica diretamente no texto da operadora filtrada e fecha o menu.
     """
-    # 1. Abre o dropdown 'Operadora' (mesma lógica da regra_op_padrao_busca_texto)
-    titulo_slicer = config.get("titulo_slicer_operadora", "Operadora")
-    slicer_operadora = page.locator("div.slicer-container", has_text=re.compile(titulo_slicer, re.I)).first
-    if slicer_operadora.is_visible():
-        slicer_operadora.locator("div.slicer-dropdown-menu").first.click()
-    else:
-        page.locator("div.slicer-dropdown-menu").nth(2).click()
-    page.wait_for_timeout(1200)
+    # 1. Localiza especificamente o container cujo título (header) é 'Operadora'
+    slicer_op = page.locator("div.slicer-container").filter(
+        has=page.locator(".slicer-header-text", has_text=re.compile(r"^\s*Operadora\s*$", re.I))
+    ).first
 
-    # 2. Clica 1 vez no 'Selecionar tudo' (mesma lógica exata da regra_periodo_arvore_ano_mes)
-    sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
+    if slicer_op.is_visible():
+        slicer_op.locator("div.slicer-dropdown-menu").first.click()
+    else:
+        # Fallback: 3º dropdown da barra superior (índice 2)
+        page.locator("div.slicer-dropdown-menu").nth(2).click()
+
+    page.wait_for_timeout(1500)
+
+    # 2. Clica 1 vez no 'Selecionar tudo' (clicando no texto/linha visível dentro do popup)
+    sel_tudo = page.locator("div.slicer-dropdown-popup:visible div.slicerItemContainer", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
     if sel_tudo.is_visible():
-        cb = sel_tudo.locator("div.slicerCheckbox").first
-        (cb if cb.is_visible() else sel_tudo).click()
+        sel_tudo.click()
         page.wait_for_timeout(1500)
 
-    # 3. Digita a operadora na caixa de pesquisa (mesma lógica da regra_op_padrao_busca_texto)
-    caixa_busca = page.locator("input.searchInput:visible").first
+    # 3. Digita a operadora na caixa de pesquisa visível
+    caixa_busca = page.locator("div.slicer-dropdown-popup:visible input.searchInput").first
     if caixa_busca.is_visible():
         caixa_busca.click()
-        page.wait_for_timeout(200)
+        page.wait_for_timeout(300)
         caixa_busca.fill("")
-        caixa_busca.type(termo_busca, delay=40)
+        caixa_busca.type(termo_busca, delay=60)
     else:
-        page.keyboard.type(termo_busca, delay=40)
+        page.keyboard.type(termo_busca, delay=60)
 
-    page.wait_for_timeout(2500)
+    page.wait_for_timeout(2000)
 
-    # 4. Seleciona o item filtrado da operadora (mesma lógica da regra_op_padrao_busca_texto)
-    item_filtrado = page.locator("div.slicerItemContainer:visible", has_text=termo_busca).first
-    if item_filtrado.is_visible():
-        cb_op = item_filtrado.locator("div.slicerCheckbox").first
-        (cb_op if cb_op.is_visible() else item_filtrado).click()
+    # 4. Clica diretamente na linha da operadora filtrada dentro do popup aberto
+    item_op = page.locator("div.slicer-dropdown-popup:visible div.slicerItemContainer", has_text=re.compile(re.escape(termo_busca), re.I)).first
+    if item_op.is_visible():
+        item_op.click()
     else:
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
+
     page.wait_for_timeout(1000)
 
-    # 5. Fecha o dropdown clicando fora e aguarda o gráfico atualizar
-    page.mouse.click(680, 25)
-    page.wait_for_timeout(3000)
+    # 5. Fecha o dropdown clicando novamente no próprio botão 'Operadora' (evita clicar em outros filtros)
+    if slicer_op.is_visible():
+        slicer_op.locator("div.slicer-dropdown-menu").first.click()
+    else:
+        page.mouse.click(50, 200)
+
+    page.wait_for_timeout(3500)
 
 REGRAS_OPERADORA = {
     "padrao_busca_texto": regra_op_padrao_busca_texto,
