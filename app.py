@@ -1,5 +1,6 @@
 # Código estruturado em blocos para inclusão de links pdf, links planilhas, sites e power bi.
 
+# teste pdf
 
 import streamlit as st
 from playwright.sync_api import sync_playwright
@@ -41,6 +42,7 @@ ANOS_LISTA = [str(a) for a in range(2023, ANO_ATUAL+1)]
 #   - "tabela_dados": Lê um Excel (.xlsx) ou CSV público, filtra e desenha tabela.
 
 URL_PAINEL_1 = "https://app.powerbi.com/view?r=eyJrIjoiNTdmZTY1OWEtYmY5ZC00M2NjLTkyN2YtOTQ4NjA5NTZlMTZkIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
+URL_PDF_1 = "https://www.gov.br/ans/pt-br/acesso-a-informacao/transparencia-e-prestacao-de-contas/prestacao-de-contas/Relatorio_anual_de_gestao__RAG_2025_r07.pdf"
 
 CATALOGO_RELATORIO = [
     # --- ITEM 1: ATIVO E FUNCIONANDO (PAINEL 1 - PÁG. 3) ---
@@ -106,6 +108,22 @@ CATALOGO_RELATORIO = [
             "filtros_extras": []
         }
     },
+
+ # --- ITEM FINAL: TABELA 4.15 DO RELATÓRIO ANUAL DE GESTÃO (PDF PÚBLICO) ---
+    {
+        "id": "rag_2025_tab_4_15",
+        "tipo": "pdf_tabela",
+        "nome_menu": "RAG 2025 (PDF) - Tabela 4.15: Demandas de Reclamação (2019-2025)",
+        "titulo_pdf": "Demandas de Reclamacao Cadastradas - Setor (2019-2025)",
+        "ativo_por_padrao": True,
+        "config": {
+            "url": URL_PDF_1,
+            "pagina": 126,               # Página do arquivo PDF onde está a Tabela 4.15
+            "indice_tabela": 0,          # Primeira tabela da página 126
+            "texto_intro": "Abaixo, temos o total de demandas de reclamacao cadastradas."
+        }
+    },
+
 
     # ==========================================================================
     # MODELOS PRONTOS PARA EXPANSÃO FUTURA (DESCOMENTE E PREENCHA QUANDO QUISER)
@@ -612,6 +630,50 @@ def executar_motor_tabela_dados(item, termo_op):
         }
     }
 
+# ------------------------------------------------------------------------------
+# MOTOR 5: LEITURA E FORMATAÇÃO DE TABELA DE PDF PÚBLICO
+# ------------------------------------------------------------------------------
+def executar_motor_pdf_tabela(item):
+    """Baixa um PDF público, extrai a tabela da página indicada e inclui texto introdutório."""
+    cfg = item["config"]
+    resposta = requests.get(cfg["url"], timeout=45)
+    resposta.raise_for_status()
+
+    num_pagina = cfg.get("pagina", 1)
+    idx_tab = cfg.get("indice_tabela", 0)
+    texto_intro = cfg.get("texto_intro", "")
+
+    colunas = []
+    linhas = []
+
+    with pdfplumber.open(io.BytesIO(resposta.content)) as pdf_ext:
+        pag = pdf_ext.pages[num_pagina - 1]
+        tabelas = pag.extract_tables()
+
+        if tabelas and len(tabelas) > idx_tab:
+            tabela_bruta = tabelas[idx_tab]
+            # Limpa quebras de linha internas das células extraídas do PDF
+            tabela_limpa = [
+                [str(cel).replace("\n", " ").strip() if cel is not None else "-" for cel in linha]
+                for linha in tabela_bruta
+                if any(cel is not None and str(cel).strip() != "" for cel in linha)
+            ]
+            if len(tabela_limpa) >= 2:
+                colunas = tabela_limpa[0]
+                linhas = tabela_limpa[1:]
+
+    return {
+        "formato": "tabela",
+        "titulo": item["titulo_pdf"],
+        "subtitulo": "Fonte: Relatorio Anual de Gestao ANS 2025 (Tabela 4.15 - Pag. 122)",
+        "conteudo": {
+            "texto_intro": texto_intro,
+            "colunas": colunas,
+            "linhas": linhas
+        }
+    }
+
+
 # ==============================================================================
 # BLOCO 6: RENDERIZADOR UNIVERSAL DE PDF (IMAGENS, TEXTOS E TABELAS)
 # ==============================================================================
@@ -661,34 +723,42 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         # multi_cell quebra linhas e cria novas páginas automaticamente se o texto for longo
         pdf.multi_cell(w=277, h=5.5, txt=texto_limpo)
 
-    # --- 3. RENDERIZAÇÃO DE TABELA EXCEL / CSV PÚBLICO ---
+    # --- 3. RENDERIZAÇÃO DE TABELA (EXCEL, CSV OU TABELA DE PDF) ---
     elif formato == "tabela":
         colunas = conteudo["colunas"]
         linhas = conteudo["linhas"]
+        texto_intro = conteudo.get("texto_intro", "")
+
+        y_atual = 25
+        # Se houver texto introdutório configurado, escreve antes da tabela
+        if texto_intro:
+            pdf.set_xy(10, y_atual)
+            pdf.set_font("Arial", "", 10.5)
+            pdf.multi_cell(w=277, h=6, txt=limpar_texto_pdf(texto_intro))
+            y_atual = pdf.get_y() + 3
 
         if not colunas or not linhas:
-            pdf.set_xy(10, 26)
+            pdf.set_xy(10, y_atual)
             pdf.set_font("Arial", "I", 10)
             pdf.cell(0, 8, "Nenhum dado encontrado para os filtros informados.", ln=True)
             return
 
-        # Calcula largura igualitária das colunas dentro da área útil (277 mm)
         largura_total = 277.0
         largura_col = largura_total / len(colunas)
-        altura_linha = 6.5
+        altura_linha = 7.0
 
         def desenhar_cabecalho_tabela():
             pdf.set_fill_color(30, 70, 130)
             pdf.set_text_color(255, 255, 255)
-            pdf.set_font("Arial", "B", 8.5)
+            pdf.set_font("Arial", "B", 9)
             for col in colunas:
                 txt_col = limpar_texto_pdf(col)[:30]
                 pdf.cell(largura_col, altura_linha + 1, txt_col, border=1, align="C", fill=True)
             pdf.ln()
             pdf.set_text_color(0, 0, 0)
-            pdf.set_font("Arial", "", 8.5)
+            pdf.set_font("Arial", "", 9)
 
-        pdf.set_xy(10, 25)
+        pdf.set_xy(10, y_atual)
         desenhar_cabecalho_tabela()
 
         for idx_linha, linha in enumerate(linhas):
@@ -762,6 +832,8 @@ if st.button("Gerar Relatório Consolidado (PDF)", type="primary"):
                             res = executar_motor_pdf_texto(item, termo)
                         elif tipo == "tabela_dados":
                             res = executar_motor_tabela_dados(item, termo)
+                        elif tipo == "pdf_tabela":
+                            res = executar_motor_pdf_tabela(item)
                         else:
                             raise ValueError(f"Tipo de bloco desconhecido no catálogo: {tipo}")
 
