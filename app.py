@@ -28,7 +28,7 @@ instalar_navegador()
 
 ANO_ATUAL = datetime.now().year
 MESES_LISTA = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
-ANOS_LISTA = [str(a) for a in range(2023, ANO_ATUAL)]
+ANOS_LISTA = [str(a) for a in range(2023, ANO_ATUAL+1)]
 
 # ==============================================================================
 # BLOCO 2: CATÁLOGO DECLARATIVO DE FONTES E PÁGINAS DO RELATÓRIO
@@ -191,11 +191,11 @@ col_ini1, col_ini2, col_fim1, col_fim2 = st.columns(4)
 with col_ini1:
     mes_ini = st.selectbox("Mês Inicial:", MESES_LISTA, index=0, disabled=usar_periodo_padrao)
 with col_ini2:
-    ano_ini = st.selectbox("Ano Inicial:", ANOS_LISTA, index=len(ANOS_LISTA), disabled=usar_periodo_padrao)
+    ano_ini = st.selectbox("Ano Inicial:", ANOS_LISTA, index=len(ANOS_LISTA)-1, disabled=usar_periodo_padrao)
 with col_fim1:
     mes_fim = st.selectbox("Mês Final:", MESES_LISTA, index=4, disabled=usar_periodo_padrao)
 with col_fim2:
-    ano_fim = st.selectbox("Ano Final:", ANOS_LISTA, index=len(ANOS_LISTA), disabled=usar_periodo_padrao)
+    ano_fim = st.selectbox("Ano Final:", ANOS_LISTA, index=len(ANOS_LISTA)-1, disabled=usar_periodo_padrao)
 
 st.subheader("Selecione os blocos para compor o PDF:")
 itens_selecionados = []
