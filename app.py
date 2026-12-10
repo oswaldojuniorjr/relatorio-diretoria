@@ -323,33 +323,35 @@ def regra_op_padrao_busca_texto(page, termo_busca, config):
 
 def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
     """
-    Sequência validada para o Painel 2 (Página 23) com suporte a PT-BR e EN-US:
-    1. Abre o dropdown 'Operadora' (aceita 'Todos' ou 'All');
-    2. Clica em 'Selecionar tudo' ou 'Select all' para desmarcar tudo;
-    3. Clica no campo 'Pesquisar' ou 'Search' e digita a operadora;
+    Sequência corrigida para o Painel 2 (Página 23):
+    1. Localiza o texto 'Operadora' visível na barra superior e clica 32px abaixo
+       (exatamente no centro da caixinha 'Todos') para abrir o menu;
+    2. Clica no texto 'Selecionar tudo' para desmarcar todas as caixinhas;
+    3. Digita o código/nome da operadora na barra de pesquisa;
     4. Usa ArrowDown + Space no teclado para marcar a operadora filtrada;
     5. Fecha o menu clicando na área neutra à esquerda.
     """
-    # 1. Abre o dropdown de Operadora (3º filtro da barra superior -> índice 2 no fallback)
-    bloco_op = page.locator("div.slicer-container, div.visual-slicer").filter(
-        has_text=re.compile(r"^\s*Operadora\b", re.I)
-    ).first
+    # 1. Localiza o título 'Operadora' e clica 32px abaixo dele (dentro da caixa 'Todos')
+    titulo_op = page.get_by_text("Operadora", exact=True).locator("visible=true").first
+    box_titulo = titulo_op.bounding_box() if titulo_op.is_visible() else None
 
-    if bloco_op.is_visible():
-        bloco_op.locator("div.slicer-dropdown-menu, div[role='combobox'], [aria-label]").first.click()
+    if box_titulo:
+        x_caixa = box_titulo["x"] + (box_titulo["width"] / 2)
+        y_caixa = box_titulo["y"] + box_titulo["height"] + 22
+        page.mouse.click(x_caixa, y_caixa)
     else:
-        # Fallback: pega o 1º item visível escrito 'Todos' ou 'All' (na Pág. 23 é o de Operadora!)
-        page.get_by_text(re.compile(r"^(Todos|All)$", re.I)).locator("visible=true").first.click()
+        # Fallback por coordenada relativa na viewport 1366x768 (3º filtro da barra)
+        page.mouse.click(555, 195)
 
-    page.wait_for_timeout(1200)
+    page.wait_for_timeout(1500)
 
-    # 2. Clica no texto 'Selecionar tudo' OU 'Select all' visível para desmarcar tudo
+    # 2. Clica no texto 'Selecionar tudo' visível para desmarcar todas as operadoras
     btn_sel_tudo = page.get_by_text(re.compile(r"^\s*(Selecionar tudo|Select all)\s*$", re.I)).locator("visible=true").first
     if btn_sel_tudo.is_visible():
         btn_sel_tudo.click()
         page.wait_for_timeout(1500)
 
-    # 3. Clica no campo de pesquisa (aceita 'Pesquisar', 'Search' ou qualquer input visível)
+    # 3. Clica no campo de pesquisa visível e digita o registro/nome da operadora
     campo_pesquisa = page.locator("input[placeholder*='Pesquisar']:visible, input[placeholder*='Search']:visible, input.searchInput:visible").first
     if campo_pesquisa.is_visible():
         campo_pesquisa.click()
@@ -368,9 +370,10 @@ def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
     page.keyboard.press("Space")
     page.wait_for_timeout(800)
 
-    # 5. Fecha o dropdown clicando na área neutra à esquerda e aguarda atualizar
+    # 5. Fecha o dropdown clicando na área neutra à esquerda e aguarda o gráfico atualizar
     page.mouse.click(50, 250)
     page.wait_for_timeout(3500)
+
 
 REGRAS_OPERADORA = {
     "padrao_busca_texto": regra_op_padrao_busca_texto,
