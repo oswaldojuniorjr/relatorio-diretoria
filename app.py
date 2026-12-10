@@ -323,49 +323,67 @@ def regra_op_padrao_busca_texto(page, termo_busca, config):
 
 def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
     """
-    Regra para painéis onde todas as operadoras vêm marcadas por padrão (ex: Painel 2):
-    abre o dropdown, clica 1x em 'Selecionar tudo' para desmarcar tudo, busca e marca a operadora.
+    Regra para painéis onde todas as operadoras vêm marcadas (ex: Painel 2 - Pág. 23):
+    1) Abre o dropdown 'Operadora' (3º filtro, índice 2);
+    2) Clica 1x em 'Selecionar tudo' dentro do popup aberto para desmarcar tudo;
+    3) Digita o registro/nome na caixa de pesquisa;
+    4) Marca a caixinha da operadora filtrada e fecha o dropdown.
     """
-    titulo_slicer = config.get("titulo_slicer_operadora", "Operadora")
-    slicer_operadora = page.locator("div.slicer-container", has_text=re.compile(titulo_slicer, re.I)).first
+    # 1. Localiza especificamente o container cujo cabeçalho é 'Operadora' (ou índice 2)
+    slicer_operadora = page.locator("div.slicer-container").filter(
+        has=page.locator("h3.slicer-header-text", has_text=re.compile("^Operadora$", re.I))
+    ).first
+
     if slicer_operadora.is_visible():
         slicer_operadora.locator("div.slicer-dropdown-menu").first.click()
     else:
         page.locator("div.slicer-dropdown-menu").nth(2).click()
-    page.wait_for_timeout(1000)
 
-    # 1. Clica 1 vez em 'Selecionar tudo' para desmarcar todas as operadoras
-    sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
+    # Aguarda o popup abrir completamente
+    popup = page.locator("div.slicer-dropdown-popup:visible").first
+    popup.wait_for(state="visible", timeout=5000)
+    page.wait_for_timeout(600)
+
+    # 2. Clica 1 vez em 'Selecionar tudo' DENTRO do popup visível para desmarcar tudo
+    sel_tudo = popup.locator("div.slicerItemContainer", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
     if sel_tudo.is_visible():
-        cb = sel_tudo.locator("div.slicerCheckbox").first
-        (cb if cb.is_visible() else sel_tudo).click()
-        page.wait_for_timeout(1200)
+        sel_tudo.click(force=True)
+        page.wait_for_timeout(1500)
 
-    # 2. Digita o registro ou nome na caixa de pesquisa
-    caixa_busca = page.locator("input.searchInput:visible").first
+    # 3. Clica na caixa de pesquisa dentro do popup, limpa e digita a operadora
+    caixa_busca = popup.locator("input.searchInput").first
     if caixa_busca.is_visible():
         caixa_busca.click()
         page.wait_for_timeout(200)
         caixa_busca.fill("")
-        caixa_busca.type(termo_busca, delay=40)
+        caixa_busca.type(termo_busca, delay=50)
     else:
-        page.keyboard.type(termo_busca, delay=40)
+        page.keyboard.type(termo_busca, delay=50)
 
-    page.wait_for_timeout(1500)
+    page.wait_for_timeout(1800)
 
-    # 3. Marca a operadora filtrada
-    item_filtrado = page.locator("div.slicerItemContainer:visible", has_text=termo_busca).first
+    # 4. Localiza a linha da operadora filtrada (excluindo 'Selecionar tudo') e marca o checkbox
+    item_filtrado = popup.locator("div.slicerItemContainer", has_text=re.compile(re.escape(termo_busca), re.I)).filter(
+        has_not_text=re.compile("Selecionar tudo|Select all", re.I)
+    ).first
+
     if item_filtrado.is_visible():
         cb_item = item_filtrado.locator("div.slicerCheckbox").first
-        (cb_item if cb_item.is_visible() else item_filtrado).click()
+        if cb_item.is_visible():
+            cb_item.click(force=True)
+        else:
+            item_filtrado.click(force=True)
     else:
+        # Fallback pelo teclado caso o texto tenha formatação diferente
+        page.keyboard.press("ArrowDown")
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
-    page.wait_for_timeout(500)
 
-    # 4. Fecha o dropdown clicando no topo vazio e aguarda os gráficos atualizarem
+    page.wait_for_timeout(800)
+
+    # 5. Fecha o dropdown clicando fora e aguarda o gráfico recalcular
     page.mouse.click(680, 25)
-    page.wait_for_timeout(3000)
+    page.wait_for_timeout(3500)
 
 REGRAS_OPERADORA = {
     "padrao_busca_texto": regra_op_padrao_busca_texto,
