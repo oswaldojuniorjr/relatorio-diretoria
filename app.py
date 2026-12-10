@@ -330,7 +330,7 @@ def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
     4. Marca a única caixinha que sobra na lista filtrada e fecha o menu.
     """
     # 1. Abre o campo 'Operadora' (3º dropdown da esquerda para a direita -> índice 2)
-    slicer_operadora = page.locator("div.slicer-container", has_text=re.compile(r"^\s*Operadora\s*$", re.I)).first
+    slicer_operadora = page.locator("div.slicer-container", has_text=re.compile("Operadora", re.I)).first
     if slicer_operadora.is_visible():
         slicer_operadora.locator("div.slicer-dropdown-menu").first.click()
     else:
@@ -338,7 +338,7 @@ def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
     page.wait_for_timeout(1200)
 
     # 2. Clica 1 vez na caixinha do 'Selecionar tudo' para desmarcar todas as operadoras
-    sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo", re.I)).first
+    sel_tudo = page.locator("div.slicerItemContainer:visible", has_text=re.compile("Selecionar tudo|Select all", re.I)).first
     if sel_tudo.is_visible():
         cb_tudo = sel_tudo.locator("div.slicerCheckbox").first
         (cb_tudo if cb_tudo.is_visible() else sel_tudo).click()
