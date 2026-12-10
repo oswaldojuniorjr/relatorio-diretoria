@@ -1,3 +1,7 @@
 streamlit
 playwright
 fpdf2
+pandas
+openpyxl
+requests
+pdfplumber
