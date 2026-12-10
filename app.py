@@ -246,7 +246,7 @@ CATALOGO_RELATORIO = [
 # ==============================================================================
 st.title("Gerador Modular de Relatórios ANS")
 
-registro = st.text_input("Registro ANS ou Nome da Operadora:", value="343889")
+registro = st.text_input("Registro ANS:", value="005711")
 # usar_periodo_padrao = st.checkbox("Manter o período padrão dos painéis (não alterar datas)", value=False)
 usar_periodo_padrao = False
 
@@ -355,7 +355,7 @@ def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
     else:
         page.keyboard.type(termo_busca, delay=40)
 
-    page.wait_for_timeout(1800)
+    page.wait_for_timeout(2500)
 
     # 4. Seleciona o item filtrado da operadora (mesma lógica da regra_op_padrao_busca_texto)
     item_filtrado = page.locator("div.slicerItemContainer:visible", has_text=termo_busca).first
@@ -365,7 +365,7 @@ def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
     else:
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
-    page.wait_for_timeout(600)
+    page.wait_for_timeout(1000)
 
     # 5. Fecha o dropdown clicando fora e aguarda o gráfico atualizar
     page.mouse.click(680, 25)
