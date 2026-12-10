@@ -68,6 +68,7 @@ CATALOGO_RELATORIO = [
     # --- ITEM 2: ATIVO E FUNCIONANDO (PAINEL 1 - PÁG. 4) ---
     {
         "id": "p1_pag4",
+        "tipo": "powerbi",
         "nome_menu": "Painel 1 - Pág. 4: Histórico - Quantitativo de Demandas NIP",
         "titulo_pdf": "Historico - Quantitativo de Demandas NIP",
         "ativo_por_padrao": True,
