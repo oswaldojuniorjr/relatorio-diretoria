@@ -79,7 +79,7 @@ registro = st.text_input("Registro ANS ou Nome da Operadora:", value="343889")
 usar_periodo_padrao = st.checkbox("Manter o período padrão de cada painel (não alterar datas)", value=False)
 
 MESES_LISTA = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
-ANOS_LISTA = [str(a) for a in range(2015, ANO_ATUAL + 1)]
+ANOS_LISTA = [str(a) for a in range(2023, ANO_ATUAL + 1)]
 
 col_ini1, col_ini2, col_fim1, col_fim2 = st.columns(4)
 with col_ini1:
