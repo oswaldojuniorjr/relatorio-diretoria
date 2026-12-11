@@ -17,6 +17,11 @@ import re
 import tempfile
 import os
 import io
+import json
+from pydantic import BaseModel, Field
+from google import genai
+from google.genai import types
+
 
 # ==============================================================================
 # BLOCO 1: CONFIGURAÇÃO INICIAL E CACHE DO NAVEGADOR
@@ -1077,6 +1082,237 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
 
 
 # ==============================================================================
+# BLOCO 8: GERADOR DE RELATÓRIO EXECUTIVO PADRONIZADO (DIRETORIA)
+# ==============================================================================
+
+class EsquemaRelatorioExecutivo(BaseModel):
+    nome_operadora_identificado: str = Field(
+        description="Nome oficial da operadora identificado nos painéis ou 'Registro ANS informado' se não visível."
+    )
+    kpi_total_nip: str = Field(
+        description="Total exato de demandas NIP no período (ex: '1.420') ou 'N/D' se não disponível."
+    )
+    kpi_faixa_etaria_top: str = Field(
+        description="Faixa etária com maior percentual e seu valor (ex: '30-39 anos (28,5%)') ou 'N/D'."
+    )
+    kpi_sexo_top: str = Field(
+        description="Sexo predominante e percentual (ex: 'Feminino (56,2%)') ou 'N/D'."
+    )
+    kpi_margem_lucro: str = Field(
+        description="Valor da Margem de Lucro Líquido lido no Painel 2 Pág. 23 (ex: '3,42%') ou 'N/D'."
+    )
+    secao_1_sintese_geral: str = Field(
+        description="Parágrafo executivo objetivo (máx. 450 caracteres) consolidando o cenário geral da operadora no período."
+    )
+    secao_2_demandas_nip_uf: str = Field(
+        description="Análise objetiva (máx. 550 caracteres) sobre volume de demandas NIP, evolução histórica e UFs de maior concentração (Painel 1)."
+    )
+    secao_3_perfil_beneficiarios: str = Field(
+        description="Análise objetiva (máx. 450 caracteres) sobre distribuição por faixa etária (destacando público ativo e 60+) e sexo (CSV NIP)."
+    )
+    secao_4_desempenho_financeiro: str = Field(
+        description="Análise objetiva (máx. 450 caracteres) sobre a Margem de Lucro Líquido e indicadores econômico-financeiros (Painel 2)."
+    )
+    secao_5_contexto_setorial: str = Field(
+        description="Análise objetiva (máx. 450 caracteres) contextualizando os dados frente ao panorama do setor na Tabela 4.15 do RAG 2025."
+    )
+    secao_6_pontos_atencao: list[str] = Field(
+        description="Exatamente 3 ou 4 recomendações/pontos de atenção curtos e diretos (máx. 140 caracteres cada) para a diretoria."
+    )
+
+class PDFExecutivoDiretoria(FPDF):
+    """Classe FPDF customizada com cabeçalho e rodapé institucionais fixos."""
+    def __init__(self, operadora_txt, periodo_txt):
+        super().__init__(orientation="P", unit="mm", format="A4")
+        self.operadora_txt = limpar_texto_pdf(operadora_txt)
+        self.periodo_txt = limpar_texto_pdf(periodo_txt)
+        self.data_emissao = datetime.now().strftime("%d/%m/%Y")
+        self.alias_nb_pages()
+
+    def header(self):
+        self.set_fill_color(20, 40, 80)
+        self.rect(0, 0, 210, 18, "F")
+        self.set_xy(12, 5)
+        self.set_font("Arial", "B", 12)
+        self.set_text_color(255, 255, 255)
+        self.cell(0, 8, "RELATORIO EXECUTIVO DE MONITORAMENTO - ANS", ln=True)
+
+        self.set_fill_color(240, 243, 248)
+        self.rect(0, 18, 210, 9, "F")
+        self.set_xy(12, 19.5)
+        self.set_font("Arial", "B", 8)
+        self.set_text_color(40, 50, 70)
+        self.cell(92, 6, f"Operadora: {self.operadora_txt[:42]}")
+        self.cell(62, 6, f"Periodo: {self.periodo_txt}")
+        self.cell(32, 6, f"Emissao: {self.data_emissao}", align="R")
+        self.set_y(32)
+
+    def footer(self):
+        self.set_y(-13)
+        self.set_draw_color(200, 205, 215)
+        self.line(12, self.get_y(), 198, self.get_y())
+        self.set_font("Arial", "", 7.5)
+        self.set_text_color(110, 110, 110)
+        self.cell(145, 7, "Fonte: Dados Publicos ANS (Paineis NIP, Economico-Financeiro, Dados Abertos e RAG 2025)")
+        self.cell(41, 7, f"Pagina {self.page_no()} de {{nb}}", align="R")
+
+def gerar_pdf_executivo_diretoria(resultados_finais, termo_op, periodo_str, api_key):
+    """
+    Lê os resultados extraídos pelos motores (dados estruturados + prints PNG),
+    gera síntese determinística via Gemini (Schema fixo + temperature=0) e monta o PDF A4 Retrato.
+    """
+    if not api_key:
+        return None
+
+    client = genai.Client(api_key=api_key)
+
+    prompt_sistema = (
+        "Você é um analista sênior de inteligência regulatória da saúde suplementar (ANS). "
+        "Sua tarefa é redigir um Relatório Executivo rigorosamente padronizado, objetivo e formal "
+        "para a Diretoria Executiva da operadora, baseando-se EXCLUSIVAMENTE nos dados e imagens fornecidos. "
+        "Não invente números. Se algum indicador não estiver presente nos anexos enviados, informe 'N/D' ou "
+        "indique que o bloco correspondente não foi selecionado na consulta."
+    )
+
+    conteudos_prompt = [
+        f"Analise os dados abaixo referentes à operadora '{termo_op}' no período '{periodo_str}' "
+        "e preencha exatamente o esquema estruturado solicitado:"
+    ]
+
+    for bloco in resultados_finais:
+        titulo = bloco.get("titulo", "")
+        subtitulo = bloco.get("subtitulo", "")
+        formato = bloco.get("formato", "")
+        conteudo = bloco.get("conteudo")
+
+        conteudos_prompt.append(f"\n--- FONTE: {titulo} ({subtitulo}) ---")
+
+        if formato == "imagem" and isinstance(conteudo, str) and os.path.exists(conteudo):
+            with open(conteudo, "rb") as f_img:
+                img_bytes = f_img.read()
+            conteudos_prompt.append(
+                types.Part.from_bytes(data=img_bytes, mime_type="image/png")
+            )
+        elif formato == "estatisticas_nip" and isinstance(conteudo, dict):
+            resumo_nip = {
+                "total_demandas": conteudo.get("total_demandas", 0),
+                "tabela_idade": conteudo.get("tabela_idade", {}),
+                "tabela_sexo": conteudo.get("tabela_sexo", {}),
+            }
+            conteudos_prompt.append(json.dumps(resumo_nip, ensure_ascii=False))
+        elif formato == "tabela" and isinstance(conteudo, dict):
+            conteudos_prompt.append(json.dumps(conteudo, ensure_ascii=False))
+        elif formato == "texto":
+            conteudos_prompt.append(str(conteudo)[:4000])
+
+    resposta = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=conteudos_prompt,
+        config=types.GenerateContentConfig(
+            system_instruction=prompt_sistema,
+            response_mime_type="application/json",
+            response_schema=EsquemaRelatorioExecutivo,
+            temperature=0.0,
+        ),
+    )
+
+    dados = EsquemaRelatorioExecutivo.model_validate_json(resposta.text)
+
+    op_exibicao = (
+        f"{termo_op} - {dados.nome_operadora_identificado}"
+        if termo_op not in dados.nome_operadora_identificado
+        else dados.nome_operadora_identificado
+    )
+    pdf_exec = PDFExecutivoDiretoria(operadora_txt=op_exibicao, periodo_txt=periodo_str)
+    pdf_exec.set_auto_page_break(auto=True, margin=18)
+    pdf_exec.add_page()
+
+    # 1. DESENHO DOS 4 KPI CARDS NO TOPO
+    cards = [
+        ("TOTAL DEMANDAS NIP", dados.kpi_total_nip),
+        ("FAIXA ETARIA TOP", dados.kpi_faixa_etaria_top),
+        ("PERFIL POR SEXO", dados.kpi_sexo_top),
+        ("MARGEM LUCRO LIQ.", dados.kpi_margem_lucro),
+    ]
+    largura_card = 44.5
+    espaco_card = 2.0
+    x_card = 12.0
+    y_card = pdf_exec.get_y()
+
+    for rotulo, valor in cards:
+        pdf_exec.set_fill_color(246, 248, 252)
+        pdf_exec.set_draw_color(190, 205, 228)
+        pdf_exec.rect(x_card, y_card, largura_card, 17, "DF")
+
+        pdf_exec.set_fill_color(30, 70, 130)
+        pdf_exec.rect(x_card, y_card, largura_card, 1.5, "F")
+
+        pdf_exec.set_xy(x_card + 1.5, y_card + 3)
+        pdf_exec.set_font("Arial", "B", 6.5)
+        pdf_exec.set_text_color(90, 105, 130)
+        pdf_exec.cell(largura_card - 3, 4, limpar_texto_pdf(rotulo), align="C")
+
+        pdf_exec.set_xy(x_card + 1.5, y_card + 8)
+        pdf_exec.set_font("Arial", "B", 9)
+        pdf_exec.set_text_color(20, 40, 80)
+        pdf_exec.cell(largura_card - 3, 6, limpar_texto_pdf(valor)[:24], align="C")
+
+        x_card += largura_card + espaco_card
+
+    pdf_exec.set_y(y_card + 22)
+
+    def escrever_secao_executiva(titulo_secao, texto_corpo):
+        if pdf_exec.get_y() > 255:
+            pdf_exec.add_page()
+
+        y_sec = pdf_exec.get_y()
+        pdf_exec.set_fill_color(30, 70, 130)
+        pdf_exec.rect(12, y_sec, 1.8, 5.5, "F")
+
+        pdf_exec.set_xy(15.5, y_sec)
+        pdf_exec.set_font("Arial", "B", 9.5)
+        pdf_exec.set_text_color(20, 40, 80)
+        pdf_exec.cell(0, 5.5, limpar_texto_pdf(titulo_secao), ln=True)
+
+        pdf_exec.set_x(12)
+        pdf_exec.set_font("Arial", "", 9)
+        pdf_exec.set_text_color(35, 35, 35)
+        pdf_exec.multi_cell(186, 4.8, limpar_texto_pdf(texto_corpo))
+        pdf_exec.ln(3)
+
+    escrever_secao_executiva("1. SINTESE EXECUTIVA (VISAO GERAL)", dados.secao_1_sintese_geral)
+    escrever_secao_executiva("2. ANALISE DE DEMANDAS NIP E DISTRIBUICAO GEOGRAFICA", dados.secao_2_demandas_nip_uf)
+    escrever_secao_executiva("3. PERFIL DEMOGRAFICO DOS BENEFICIARIOS RECLAMANTES", dados.secao_3_perfil_beneficiarios)
+    escrever_secao_executiva("4. DESEMPENHO ECONOMICO-FINANCEIRO", dados.secao_4_desempenho_financeiro)
+    escrever_secao_executiva("5. CONTEXTO SETORIAL (BENCHMARK RAG ANS)", dados.secao_5_contexto_setorial)
+
+    if pdf_exec.get_y() > 240:
+        pdf_exec.add_page()
+
+    y_sec6 = pdf_exec.get_y()
+    pdf_exec.set_fill_color(30, 70, 130)
+    pdf_exec.rect(12, y_sec6, 1.8, 5.5, "F")
+    pdf_exec.set_xy(15.5, y_sec6)
+    pdf_exec.set_font("Arial", "B", 9.5)
+    pdf_exec.set_text_color(20, 40, 80)
+    pdf_exec.cell(0, 5.5, "6. PONTOS DE ATENCAO E RECOMENDACOES A DIRETORIA", ln=True)
+    pdf_exec.ln(1)
+
+    for ponto in dados.secao_6_pontos_atencao:
+        pdf_exec.set_x(14)
+        pdf_exec.set_font("Arial", "B", 9)
+        pdf_exec.set_text_color(30, 70, 130)
+        pdf_exec.cell(4, 4.8, "-")
+        pdf_exec.set_font("Arial", "", 9)
+        pdf_exec.set_text_color(35, 35, 35)
+        pdf_exec.multi_cell(180, 4.8, limpar_texto_pdf(ponto))
+        pdf_exec.ln(1)
+
+    saida_exec = pdf_exec.output()
+    return bytes(saida_exec) if isinstance(saida_exec, (bytes, bytearray)) else saida_exec.encode("latin-1")
+
+
+# ==============================================================================
 # BLOCO 7: ORQUESTRADOR PRINCIPAL E GERAÇÃO DO PDF FINAL
 # ==============================================================================
 
@@ -1155,21 +1391,48 @@ if st.button("Gerar Relatório Consolidado (PDF)", type="primary"):
                 for bloco_res in resultados_finais:
                     renderizar_bloco_no_pdf(pdf, bloco_res)
 
-                # Exporta o PDF em memória para o botão de download
+                # Exporta o PDF Analítico atual em memória
                 saida_pdf = pdf.output()
                 pdf_bytes = bytes(saida_pdf) if isinstance(saida_pdf, (bytes, bytearray)) else saida_pdf.encode("latin-1")
 
+                # --- BLOCO 8: GERAÇÃO DO RELATÓRIO EXECUTIVO (DIRETORIA) ---
+                api_key_gemini = os.environ.get("GEMINI_API_KEY") or st.secrets.get("GEMINI_API_KEY", "")
+                pdf_exec_bytes = None
+                if api_key_gemini:
+                    status_text.info("Gerando Relatório Executivo padronizado para a Diretoria...")
+                    periodo_exec = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
+                    pdf_exec_bytes = gerar_pdf_executivo_diretoria(
+                        resultados_finais, termo, periodo_exec, api_key_gemini
+                    )
+
             barra_progresso.empty()
             status_text.empty()
-            st.success(f"Relatório consolidado gerado com sucesso ({len(resultados_finais)} bloco(s))!")
+            st.success(f"Relatórios gerados com sucesso ({len(resultados_finais)} bloco(s) processado(s))!")
 
-            nome_arquivo = f"Relatorio_Consolidado_ANS_{termo.replace(' ', '_')}.pdf"
-            st.download_button(
-                label="Baixar Relatório PDF Completo",
-                data=pdf_bytes,
-                file_name=nome_arquivo,
-                mime="application/pdf"
-            )
+            col_btn1, col_btn2 = st.columns(2)
+            with col_btn1:
+                nome_arquivo = f"Relatorio_Consolidado_ANS_{termo.replace(' ', '_')}.pdf"
+                st.download_button(
+                    label="Baixar Relatório PDF (Completo)",
+                    data=pdf_bytes,
+                    file_name=nome_arquivo,
+                    mime="application/pdf",
+                    use_container_width=True
+                )
+
+            with col_btn2:
+                if pdf_exec_bytes:
+                    nome_exec = f"Relatorio_Executivo_ANS_{termo.replace(' ', '_')}.pdf"
+                    st.download_button(
+                        label="Baixar Relatório Executivo (Diretoria)",
+                        data=pdf_exec_bytes,
+                        file_name=nome_exec,
+                        mime="application/pdf",
+                        use_container_width=True
+                    )
+                else:
+                    st.info("Configure GEMINI_API_KEY nos Secrets para habilitar o Relatório Executivo.")
+
 
         except Exception as e:
             barra_progresso.empty()
