@@ -6,3 +6,5 @@ openpyxl
 requests
 pdfplumber
 matplotlib
+google-genai
+pydantic 
