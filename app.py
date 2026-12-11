@@ -326,15 +326,6 @@ def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
     # Se for código numérico com zeros à esquerda (ex: '005711'), converte para '5711'
     termo_painel2 = termo_busca.strip().lstrip("0") if termo_busca.strip().isdigit() else termo_busca.strip()
     
-    """
-    Sequência corrigida para o Painel 2 (Página 23):
-    1. Localiza o texto 'Operadora' visível na barra superior e clica 32px abaixo
-       (exatamente no centro da caixinha 'Todos') para abrir o menu;
-    2. Clica no texto 'Selecionar tudo' para desmarcar todas as caixinhas;
-    3. Digita o código/nome da operadora na barra de pesquisa;
-    4. Usa ArrowDown + Space no teclado para marcar a operadora filtrada;
-    5. Fecha o menu clicando na área neutra à esquerda.
-    """
     # 1. Localiza o título 'Operadora' e clica 32px abaixo dele (dentro da caixa 'Todos')
     titulo_op = page.get_by_text("Operadora", exact=True).locator("visible=true").first
     box_titulo = titulo_op.bounding_box() if titulo_op.is_visible() else None
