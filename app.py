@@ -568,16 +568,33 @@ def ir_para_pagina_pbi(page, pagina_atual, pagina_destino):
 # MOTOR 1: POWER BI
 # ------------------------------------------------------------------------------
 
-def capturar_texto_powerbi(page, limite_itens=10):
-    """Lê rótulos e valores numéricos visíveis nos visuais do Power BI sem OCR/API."""
+def capturar_texto_powerbi(page, limite_itens=16):
+    """Lê rótulos, aria-labels e valores dos cartões do Power BI sem OCR/API."""
     ruido = {
         "selecionar tudo", "select all", "todos", "all", "pesquisar", "search",
-        "limpar seleções", "clear selections", "microsoft power bi", "página",
+        "limpar seleções", "clear selections", "microsoft power bi",
+        "seleções múltiplas", "visualize em tabela",
     }
     try:
-        brutos = page.locator(
-            "svg.card text, div.visualTitle, text.value, text.label, div.pivotTableCellWrap"
-        ).all_inner_texts()
+        brutos = page.evaluate("""() => {
+            const out = [];
+            const sels = [
+                'div.cardItemContainer',
+                'svg.card',
+                'visual-modern [aria-label]',
+                'div.visualWrapper [aria-label]',
+                'text.value',
+                'text.label',
+                'div.pivotTableCellWrap'
+            ];
+            for (const s of sels) {
+                for (const el of document.querySelectorAll(s)) {
+                    const txt = (el.getAttribute('aria-label') || el.innerText || el.textContent || '').trim();
+                    if (txt) out.push(txt);
+                }
+            }
+            return out;
+        }""")
     except Exception:
         return []
 
@@ -585,12 +602,12 @@ def capturar_texto_powerbi(page, limite_itens=10):
     limpos = []
     for txt in brutos:
         t = re.sub(r"\s+", " ", str(txt)).strip()
-        if not t or len(t) < 2 or len(t) > 70:
+        if not t or len(t) < 2 or len(t) > 90:
             continue
         chave = t.lower()
         if chave in ruido or chave in vistos:
             continue
-        if any(ch.isdigit() for ch in t) or len(t) >= 4:
+        if any(ch.isdigit() for ch in t):
             vistos.add(chave)
             limpos.append(t)
         if len(limpos) >= limite_itens:
