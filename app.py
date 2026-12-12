@@ -567,6 +567,36 @@ def ir_para_pagina_pbi(page, pagina_atual, pagina_destino):
 # ------------------------------------------------------------------------------
 # MOTOR 1: POWER BI
 # ------------------------------------------------------------------------------
+
+def capturar_texto_powerbi(page, limite_itens=10):
+    """Lê rótulos e valores numéricos visíveis nos visuais do Power BI sem OCR/API."""
+    ruido = {
+        "selecionar tudo", "select all", "todos", "all", "pesquisar", "search",
+        "limpar seleções", "clear selections", "microsoft power bi", "página",
+    }
+    try:
+        brutos = page.locator(
+            "svg.card text, div.visualTitle, text.value, text.label, div.pivotTableCellWrap"
+        ).all_inner_texts()
+    except Exception:
+        return []
+
+    vistos = set()
+    limpos = []
+    for txt in brutos:
+        t = re.sub(r"\s+", " ", str(txt)).strip()
+        if not t or len(t) < 2 or len(t) > 70:
+            continue
+        chave = t.lower()
+        if chave in ruido or chave in vistos:
+            continue
+        if any(ch.isdigit() for ch in t) or len(t) >= 4:
+            vistos.add(chave)
+            limpos.append(t)
+        if len(limpos) >= limite_itens:
+            break
+    return limpos
+
 def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta_temp, estado_nav):
     """Processa uma página do Power BI usando as regras definidas no catálogo."""
     cfg = item["config"]
@@ -613,11 +643,14 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
     caminho_img = os.path.join(pasta_temp, f"{item['id']}.png")
     page.screenshot(path=caminho_img, full_page=True)
 
+    resumo_tela = capturar_texto_powerbi(page)
+
     return {
         "formato": "imagem",
         "titulo": item["titulo_pdf"],
         "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
-        "conteudo": caminho_img
+        "conteudo": caminho_img,
+        "resumo_tela": resumo_tela,
     }
 
 # ------------------------------------------------------------------------------
@@ -1074,11 +1107,17 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         pdf.image(conteudo["graf_sexo"], x=138, y=113, w=149)
 
 # ==============================================================================
-# BLOCO 8: GERADOR DE RELATÓRIO EXECUTIVO PADRONIZADO (100% PYTHON / SEM API)
+# BLOCO 8: GERADOR DE RELATÓRIO EXECUTIVO PADRONIZADO (VERDE ANS / 1:1 POR BLOCO)
 # ==============================================================================
 
+VERDE_ANS_ESCURO = (0, 102, 51)
+VERDE_ANS_MEDIO = (26, 128, 77)
+VERDE_ANS_SUAVE = (238, 246, 241)
+VERDE_ANS_BORDA = (182, 214, 196)
+
+
 class PDFExecutivoDiretoria(FPDF):
-    """Classe FPDF customizada com cabeçalho e rodapé institucionais fixos (A4 Retrato)."""
+    """PDF executivo A4 Retrato com identidade visual verde ANS."""
     def __init__(self, operadora_txt, periodo_txt):
         super().__init__(orientation="P", unit="mm", format="A4")
         self.operadora_txt = limpar_texto_pdf(operadora_txt)
@@ -1087,20 +1126,18 @@ class PDFExecutivoDiretoria(FPDF):
         self.alias_nb_pages()
 
     def header(self):
-        # Faixa superior azul-marinho
-        self.set_fill_color(20, 40, 80)
+        self.set_fill_color(*VERDE_ANS_ESCURO)
         self.rect(0, 0, 210, 18, "F")
         self.set_xy(12, 5)
         self.set_font("Arial", "B", 12)
         self.set_text_color(255, 255, 255)
         self.cell(0, 8, "RELATORIO EXECUTIVO DE MONITORAMENTO - ANS", ln=True)
 
-        # Subfaixa cinza com metadados fixos
-        self.set_fill_color(240, 243, 248)
+        self.set_fill_color(*VERDE_ANS_SUAVE)
         self.rect(0, 18, 210, 9, "F")
         self.set_xy(12, 19.5)
         self.set_font("Arial", "B", 8)
-        self.set_text_color(40, 50, 70)
+        self.set_text_color(20, 58, 38)
         self.cell(92, 6, f"Operadora / Registro: {self.operadora_txt[:40]}")
         self.cell(62, 6, f"Periodo: {self.periodo_txt}")
         self.cell(32, 6, f"Emissao: {self.data_emissao}", align="R")
@@ -1108,36 +1145,37 @@ class PDFExecutivoDiretoria(FPDF):
 
     def footer(self):
         self.set_y(-13)
-        self.set_draw_color(200, 205, 215)
+        self.set_draw_color(*VERDE_ANS_BORDA)
         self.line(12, self.get_y(), 198, self.get_y())
         self.set_font("Arial", "", 7.5)
-        self.set_text_color(110, 110, 110)
+        self.set_text_color(95, 110, 102)
         self.cell(145, 7, "Fonte: Dados Publicos ANS (Dados Abertos NIP, RAG 2025 e Paineis Oficiais)")
         self.cell(41, 7, f"Pagina {self.page_no()} de {{nb}}", align="R")
 
+
 def extrair_metricas_executivo(resultados_finais):
-    """Extrai de forma determinística os números das tabelas já calculadas pelos motores."""
+    """Extrai métricas consolidadas dos blocos processados para os KPIs e Pontos de Atenção."""
     metricas = {
         "tem_nip": False,
         "total_nip": 0,
         "total_nip_fmt": "N/D",
         "faixa_top": "N/D",
-        "faixa_top_pct": 0.0,
         "pct_idosos_60_mais": 0.0,
         "sexo_top": "N/D",
-        "sexo_top_pct": 0.0,
         "tem_rag": False,
         "rag_resumo_linha": "",
-        "paineis_anexos": []
+        "qtd_paineis_com_texto": 0,
+        "qtd_paineis_total": 0,
     }
 
     for bloco in resultados_finais:
         formato = bloco.get("formato")
-        titulo = bloco.get("titulo", "")
         conteudo = bloco.get("conteudo", {})
 
         if formato == "imagem":
-            metricas["paineis_anexos"].append(titulo)
+            metricas["qtd_paineis_total"] += 1
+            if bloco.get("resumo_tela"):
+                metricas["qtd_paineis_com_texto"] += 1
 
         elif formato == "estatisticas_nip" and isinstance(conteudo, dict):
             total = conteudo.get("total_demandas", 0)
@@ -1146,7 +1184,6 @@ def extrair_metricas_executivo(resultados_finais):
             metricas["total_nip_fmt"] = f"{total:,}".replace(",", ".") if total > 0 else "0"
 
             if total > 0:
-                # Analisa tabela de faixa etária (ignorando a última linha 'Total')
                 linhas_id = conteudo.get("tabela_idade", {}).get("linhas", [])[:-1]
                 melhor_faixa, maior_qtd, pct_melhor = "N/D", -1, 0.0
                 soma_60_mais = 0
@@ -1163,10 +1200,8 @@ def extrair_metricas_executivo(resultados_finais):
                         soma_60_mais += qtd_f
 
                 metricas["faixa_top"] = f"{melhor_faixa} ({pct_melhor:.1f}%)"
-                metricas["faixa_top_pct"] = pct_melhor
                 metricas["pct_idosos_60_mais"] = (soma_60_mais / total) * 100
 
-                # Analisa tabela de sexo (ignorando a última linha 'Total')
                 linhas_sx = conteudo.get("tabela_sexo", {}).get("linhas", [])[:-1]
                 melhor_sx, maior_qtd_sx, pct_sx = "N/D", -1, 0.0
                 for row in linhas_sx:
@@ -1178,26 +1213,76 @@ def extrair_metricas_executivo(resultados_finais):
                         melhor_sx = nome_s
                         pct_sx = pct_s
                 metricas["sexo_top"] = f"{melhor_sx} ({pct_sx:.1f}%)"
-                metricas["sexo_top_pct"] = pct_sx
 
         elif formato == "tabela" and "4.15" in bloco.get("subtitulo", ""):
             linhas_rag = conteudo.get("linhas", [])
             if linhas_rag:
                 metricas["tem_rag"] = True
                 ultima = linhas_rag[-1]
-                metricas["rag_resumo_linha"] = " | ".join(str(c) for c in ultima if str(c).strip() != "-")
+                metricas["rag_resumo_linha"] = " | ".join(
+                    str(c) for c in ultima if str(c).strip() != "-"
+                )
 
     return metricas
 
+def resumir_bloco_individual(bloco, metricas):
+    """Gera o resumo mais relevante para 1 bloco específico do PDF original."""
+    formato = bloco.get("formato")
+    conteudo = bloco.get("conteudo")
+    subtitulo = bloco.get("subtitulo", "")
+
+    if formato == "imagem":
+        trechos = bloco.get("resumo_tela") or []
+        if trechos:
+            amostra = " | ".join(trechos[:8])
+            return (
+                f"Dados capturados diretamente da tela do painel ({subtitulo}): {amostra}. "
+                f"Consulte o anexo correspondente no Relatorio PDF para visualizacao grafica completa."
+            )
+        return (
+            f"Painel visual capturado ({subtitulo}) sem valores textuais legiveis no DOM do quadro. "
+            f"Consulte a pagina correspondente no Relatorio PDF para leitura dos indicadores."
+        )
+
+    if formato == "estatisticas_nip" and isinstance(conteudo, dict):
+        if metricas["total_nip"] > 0:
+            return (
+                f"Total de {metricas['total_nip_fmt']} demandas NIP unicas no periodo. "
+                f"Maior concentracao em {metricas['faixa_top']}, predominancia do sexo "
+                f"{metricas['sexo_top']} e participacao de {metricas['pct_idosos_60_mais']:.1f}% "
+                f"no publico com 60 anos ou mais."
+            )
+        return "Nenhuma demanda NIP registrada no CSV de Dados Abertos para a operadora e periodo filtrados."
+
+    if formato == "tabela" and isinstance(conteudo, dict):
+        linhas = conteudo.get("linhas", [])
+        colunas = conteudo.get("colunas", [])
+        if not linhas:
+            return "Tabela consultada sem registros retornados para os filtros informados."
+        ultima = " | ".join(str(c) for c in linhas[-1] if str(c).strip() != "-")
+        return (
+            f"Tabela extraida com {len(linhas)} linha(s) e {len(colunas)} coluna(s). "
+            f"Linha final/consolidada de referencia: {ultima[:240]}."
+        )
+
+    if formato == "texto":
+        texto_limpo = re.sub(r"\s+", " ", str(conteudo or "")).strip()
+        if not texto_limpo:
+            return "Documento processado sem trechos de texto correspondentes ao filtro."
+        return texto_limpo[:320] + ("..." if len(texto_limpo) > 320 else "")
+
+    return f"Bloco processado ({subtitulo})."
+
+
 def gerar_pdf_executivo_diretoria(resultados_finais, termo_op, periodo_str):
-    """Monta o Relatório Executivo padronizado em A4 Retrato sem depender de API externa."""
+    """Monta o Relatório Executivo verde ANS com 4 KPIs, 1 item por bloco e Pontos de Atenção."""
     m = extrair_metricas_executivo(resultados_finais)
 
     pdf_exec = PDFExecutivoDiretoria(operadora_txt=termo_op, periodo_txt=periodo_str)
     pdf_exec.set_auto_page_break(auto=True, margin=18)
     pdf_exec.add_page()
 
-    # 1. DESENHO DOS 4 KPI CARDS NO TOPO
+    # 1. 4 KPI CARDS NO TOPO
     cards = [
         ("TOTAL DEMANDAS NIP", m["total_nip_fmt"]),
         ("FAIXA ETARIA TOP", m["faixa_top"]),
@@ -1210,133 +1295,90 @@ def gerar_pdf_executivo_diretoria(resultados_finais, termo_op, periodo_str):
     y_card = pdf_exec.get_y()
 
     for rotulo, valor in cards:
-        pdf_exec.set_fill_color(246, 248, 252)
-        pdf_exec.set_draw_color(190, 205, 228)
+        pdf_exec.set_fill_color(*VERDE_ANS_SUAVE)
+        pdf_exec.set_draw_color(*VERDE_ANS_BORDA)
         pdf_exec.rect(x_card, y_card, largura_card, 17, "DF")
 
-        pdf_exec.set_fill_color(30, 70, 130)
+        pdf_exec.set_fill_color(*VERDE_ANS_ESCURO)
         pdf_exec.rect(x_card, y_card, largura_card, 1.5, "F")
 
         pdf_exec.set_xy(x_card + 1.5, y_card + 3)
         pdf_exec.set_font("Arial", "B", 6.5)
-        pdf_exec.set_text_color(90, 105, 130)
+        pdf_exec.set_text_color(42, 92, 65)
         pdf_exec.cell(largura_card - 3, 4, limpar_texto_pdf(rotulo), align="C")
 
         pdf_exec.set_xy(x_card + 1.5, y_card + 8)
         pdf_exec.set_font("Arial", "B", 9)
-        pdf_exec.set_text_color(20, 40, 80)
+        pdf_exec.set_text_color(*VERDE_ANS_ESCURO)
         pdf_exec.cell(largura_card - 3, 6, limpar_texto_pdf(valor)[:24], align="C")
 
         x_card += largura_card + espaco_card
 
     pdf_exec.set_y(y_card + 22)
 
-    def escrever_secao_executiva(titulo_secao, texto_corpo):
+    # 2. CORRESPONDÊNCIA 1:1 — UM ITEM NUMERADO POR BLOCO DO RELATÓRIO PDF ORIGINAL
+    for idx, bloco in enumerate(resultados_finais, start=1):
         if pdf_exec.get_y() > 255:
             pdf_exec.add_page()
 
+        titulo_item = f"{idx}. {bloco.get('titulo', f'Bloco {idx}').upper()}"
+        texto_item = resumir_bloco_individual(bloco, m)
+
         y_sec = pdf_exec.get_y()
-        pdf_exec.set_fill_color(30, 70, 130)
+        pdf_exec.set_fill_color(*VERDE_ANS_ESCURO)
         pdf_exec.rect(12, y_sec, 1.8, 5.5, "F")
 
         pdf_exec.set_xy(15.5, y_sec)
         pdf_exec.set_font("Arial", "B", 9.5)
-        pdf_exec.set_text_color(20, 40, 80)
-        pdf_exec.cell(0, 5.5, limpar_texto_pdf(titulo_secao), ln=True)
+        pdf_exec.set_text_color(*VERDE_ANS_ESCURO)
+        pdf_exec.cell(0, 5.5, limpar_texto_pdf(titulo_item), ln=True)
 
         pdf_exec.set_x(12)
         pdf_exec.set_font("Arial", "", 9)
         pdf_exec.set_text_color(35, 35, 35)
-        pdf_exec.multi_cell(186, 4.8, limpar_texto_pdf(texto_corpo))
-        pdf_exec.ln(3)
+        pdf_exec.multi_cell(186, 4.8, limpar_texto_pdf(texto_item))
+        pdf_exec.ln(2.8)
 
-    # Redação determinística das seções baseada nos dados reais extraídos
-    txt_sec1 = (
-        f"Este relatorio apresenta a sintese gerencial dos indicadores regulatorios e assistenciais "
-        f"da operadora '{termo_op}' referentes ao periodo de {periodo_str}. "
-        f"No intervalo analisado, foram consolidadas {len(resultados_finais)} fontes oficiais da ANS, "
-        f"registrando-se um total de {m['total_nip_fmt']} demandas NIP na base de Dados Abertos."
-    )
-
-    if m["tem_nip"] and m["total_nip"] > 0:
-        txt_sec2 = (
-            f"O volume consolidado de Notificacoes de Intermediacao Preliminar (NIP) atingiu {m['total_nip_fmt']} "
-            f"registros unicos no periodo selecionado. A analise demografica evidencia predominancia do publico "
-            f"do sexo {m['sexo_top']} e maior concentracao de reclamacoes na faixa etaria de {m['faixa_top']}. "
-            f"Os beneficiarios com 60 anos ou mais representam {m['pct_idosos_60_mais']:.1f}% do total de demandas."
-        )
-    else:
-        txt_sec2 = (
-            "Nao foram identificadas demandas NIP registradas na base de Dados Abertos da ANS para o "
-            "codigo de operadora e intervalo de competencias selecionados nesta consulta."
-        )
-
-    if m["tem_rag"]:
-        txt_sec3 = (
-            f"De acordo com a Tabela 4.15 do Relatorio Anual de Gestao (RAG 2025) da ANS, o panorama "
-            f"consolidado do setor de saude suplementar apresenta o seguinte fechamento de referencia: "
-            f"{m['rag_resumo_linha']}. Esse parametro serve como linha de base para avaliar a proporcionalidade "
-            f"das demandas da operadora frente ao comportamento nacional."
-        )
-    else:
-        txt_sec3 = "O bloco referente ao Relatorio Anual de Gestao (RAG 2025) nao foi selecionado nesta emissao."
-
-    if m["paineis_anexos"]:
-        lista_paineis = "; ".join(m["paineis_anexos"])
-        txt_sec4 = (
-            f"Para analise visual detalhada por Unidade Federativa, evolucao mensal e indicadores "
-            f"economico-financeiros (Margem de Lucro Liquido), foram gerados os seguintes paineis oficiais "
-            f"no Relatorio PDF Completo: {lista_paineis}."
-        )
-    else:
-        txt_sec4 = "Nenhum painel visual do Power BI foi selecionado nesta emissao."
-
-    escrever_secao_executiva("1. SINTESE EXECUTIVA (VISAO GERAL)", txt_sec1)
-    escrever_secao_executiva("2. DEMANDAS NIP E PERFIL DOS BENEFICIARIOS", txt_sec2)
-    escrever_secao_executiva("3. CONTEXTO SETORIAL (BENCHMARK RAG ANS 2025)", txt_sec3)
-    escrever_secao_executiva("4. EVIDENCIAS VISUAIS E INDICADORES DE PAINEL", txt_sec4)
-
-    # Seção 5: Pontos de Atenção Automáticos
+    # 3. PONTOS DE ATENÇÃO EMBASADOS NOS DADOS EXTRAÍDOS
     pontos = []
     if m["tem_nip"] and m["total_nip"] > 0:
         pontos.append(
-            f"Concentracao etaria: A faixa de {m['faixa_top']} lidera o volume de acionamentos na ANS, "
-            f"demandando acompanhamento das causas assistenciais mais recorrentes nesse perfil."
+            f"Faixa critica: {m['faixa_top']} concentra o maior volume dentro das "
+            f"{m['total_nip_fmt']} demandas NIP analisadas."
         )
-        if m["pct_idosos_60_mais"] >= 25.0:
-            pontos.append(
-                f"Atencao ao publico senior: Beneficiarios com 60+ anos somam {m['pct_idosos_60_mais']:.1f}% "
-                f"das demandas NIP (patamar elevado que exige monitoramento preventivo de rede e autorizacoes)."
-            )
-        else:
-            pontos.append(
-                f"Publico senior (60+ anos): Representa {m['pct_idosos_60_mais']:.1f}% das demandas no periodo, "
-                f"mantendo-se dentro de faixa moderada de participacao."
-            )
+        status_60 = "acima" if m["pct_idosos_60_mais"] >= 25.0 else "abaixo"
+        pontos.append(
+            f"Publico 60+: {m['pct_idosos_60_mais']:.1f}% das demandas ({status_60} do patamar "
+            f"de referencia interno de 25,0%), com perfil predominante {m['sexo_top']}."
+        )
     else:
-        pontos.append("Volume NIP zerado ou nao selecionado: Verificar se o filtro de registro/periodo corresponde a base ativa.")
+        pontos.append("Base NIP: 0 demandas contabilizadas para o filtro atual (validar registro e periodo).")
 
-    pontos.append(
-        "Conferencia financeira e geografica: Recomenda-se validar a Margem de Lucro Liquido (Painel 2 - Pag. 23) "
-        "e a distribuicao por UF (Painel 1 - Pag. 3) diretamente nos anexos do Relatorio PDF Completo."
-    )
+    if m["tem_rag"] and m["rag_resumo_linha"]:
+        pontos.append(f"Referencia setorial (RAG 2025 - Tabela 4.15): {m['rag_resumo_linha'][:180]}.")
+
+    if m["qtd_paineis_total"] > 0:
+        pontos.append(
+            f"Paineis Power BI: {m['qtd_paineis_com_texto']} de {m['qtd_paineis_total']} bloco(s) "
+            f"tiveram valores capturados diretamente da tela; os graficos completos constam no Relatorio PDF."
+        )
 
     if pdf_exec.get_y() > 235:
         pdf_exec.add_page()
 
-    y_sec5 = pdf_exec.get_y()
-    pdf_exec.set_fill_color(30, 70, 130)
-    pdf_exec.rect(12, y_sec5, 1.8, 5.5, "F")
-    pdf_exec.set_xy(15.5, y_sec5)
+    y_pts = pdf_exec.get_y()
+    pdf_exec.set_fill_color(*VERDE_ANS_MEDIO)
+    pdf_exec.rect(12, y_pts, 1.8, 5.5, "F")
+    pdf_exec.set_xy(15.5, y_pts)
     pdf_exec.set_font("Arial", "B", 9.5)
-    pdf_exec.set_text_color(20, 40, 80)
-    pdf_exec.cell(0, 5.5, "5. PONTOS DE ATENCAO E RECOMENDACOES A DIRETORIA", ln=True)
+    pdf_exec.set_text_color(*VERDE_ANS_ESCURO)
+    pdf_exec.cell(0, 5.5, "PONTOS DE ATENCAO PARA A DIRETORIA", ln=True)
     pdf_exec.ln(1)
 
     for ponto in pontos:
         pdf_exec.set_x(14)
         pdf_exec.set_font("Arial", "B", 9)
-        pdf_exec.set_text_color(30, 70, 130)
+        pdf_exec.set_text_color(*VERDE_ANS_ESCURO)
         pdf_exec.cell(4, 4.8, "-")
         pdf_exec.set_font("Arial", "", 9)
         pdf_exec.set_text_color(35, 35, 35)
@@ -1345,8 +1387,6 @@ def gerar_pdf_executivo_diretoria(resultados_finais, termo_op, periodo_str):
 
     saida_exec = pdf_exec.output()
     return bytes(saida_exec) if isinstance(saida_exec, (bytes, bytearray)) else saida_exec.encode("latin-1")
-
-
 
 # ==============================================================================
 # BLOCO 7: ORQUESTRADOR PRINCIPAL E GERAÇÃO DO PDF FINAL
