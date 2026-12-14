@@ -15,6 +15,9 @@ import re
 import tempfile
 import os
 import io
+import zipfile  # Permite abrir e extrair arquivos .zip diretamente em memória
+import numpy as np  # Auxilia no posicionamento das barras agrupadas no gráfico
+
 
 # ==============================================================================
 # BLOCO 1: CONFIGURAÇÃO INICIAL E CACHE DO NAVEGADOR
@@ -57,6 +60,9 @@ URL_NIP_PDA_2024 = "https://dadosabertos.ans.gov.br/FTP/PDA/demandas_dos_consumi
 URL_NIP_PDA_2025 = "https://dadosabertos.ans.gov.br/FTP/PDA/demandas_dos_consumidores_nip/pda-013-demandas_dos_consumidores_nip-2025.csv"
 URL_NIP_PDA_2026 = "https://dadosabertos.ans.gov.br/FTP/PDA/demandas_dos_consumidores_nip/pda-013-demandas_dos_consumidores_nip-2026.csv"
 
+# PDA - DEMONSTRAÇÕES CONTÁBEIS
+URL_CONTABEIS_2025 = "https://dadosabertos.ans.gov.br/FTP/PDA/demonstracoes_contabeis/2025/4T2025.zip"
+URL_CONTABEIS_2026 = "https://dadosabertos.ans.gov.br/FTP/PDA/demonstracoes_contabeis/2026/3T2026.zip"
 
 CATALOGO_RELATORIO = [
     # --- ITEM 1: ATIVO E FUNCIONANDO (PAINEL 1 - PÁG. 3) ---
@@ -209,7 +215,29 @@ CATALOGO_RELATORIO = [
         }
     },
 
-
+        # --- ITEM 8: DEMONSTRAÇÕES CONTÁBEIS DIOPS (ARQUIVOS ZIP DADOS ABERTOS ANS) ---
+    {
+        "id": "diops_contabil_zip",
+        "tipo": "zip_contabil_ans",
+        "nome_menu": "Dados Abertos ANS (ZIP): Demonstrações Contábeis (4T2025 e 3T2026)",
+        "titulo_pdf": "Demonstracoes Contabeis (DIOPS) - Receitas e Despesas",
+        "ativo_por_padrao": True,
+        "config": {
+            # Mapeia o rótulo do período para a respectiva URL do arquivo .zip
+            "fontes_zip": [
+                {"periodo": "4T2025", "url": URL_CONTABIL_2025},
+                {"periodo": "3T2026", "url": URL_CONTABIL_2026},
+            ],
+            # Estrutura flexível de contas (CD_CONTA_CONTABIL) cujo VL_SALDO_FINAL será somado.
+            # Para incluir novas contas no futuro, basta adicionar outro dicionário nesta lista.
+            "rubricas": [
+                {"nome": "Contraprestacao", "contas": ["31", "321"], "eh_base_receita": True},
+                {"nome": "Despesa Assistencial", "contas": ["41"], "eh_sinistralidade": True},
+                {"nome": "Despesa Administrativa", "contas": ["46"]},
+                {"nome": "Despesa de Comercializacao", "contas": ["43"]},
+            ]
+        }
+    },
 
     # ==========================================================================
     # MODELOS PRONTOS PARA EXPANSÃO FUTURA (DESCOMENTE E PREENCHA QUANDO QUISER)
@@ -1284,6 +1312,346 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
         }
     }
 
+# ------------------------------------------------------------------------------
+# MOTOR 7: DEMONSTRAÇÕES CONTÁBEIS DIOPS (ARQUIVOS ZIP DADOS ABERTOS ANS)
+# ------------------------------------------------------------------------------
+
+def formatar_moeda_brl(valor):
+    """Formata um número float no padrão monetário brasileiro (ex: R$ 1.234.567,89)."""
+    sinal = "-" if valor < 0 else ""
+    v_abs = abs(valor)
+    inteiro, decimal = f"{v_abs:.2f}".split(".")
+    inteiro_fmt = f"{int(inteiro):,}".replace(",", ".")
+    return f"{sinal}R$ {inteiro_fmt},{decimal}"
+
+
+def formatar_valor_curto_grafico(valor):
+    """Abrevia valores grandes para rótulos limpos no gráfico (Bi, Mi, Mil)."""
+    sinal = "-" if valor < 0 else ""
+    v = abs(valor)
+    if v >= 1_000_000_000:
+        return f"{sinal}R$ {v / 1_000_000_000:.2f} Bi".replace(".", ",")
+    if v >= 1_000_000:
+        return f"{sinal}R$ {v / 1_000_000:.1f} Mi".replace(".", ",")
+    if v >= 1_000:
+        return f"{sinal}R$ {v / 1_000:.0f} Mil"
+    return f"{sinal}R$ {v:.0f}"
+
+
+def gerar_grafico_comparativo_contabil(nomes_rubricas, vals_p1, vals_p2, label_p1, label_p2, caminho_png):
+    """Gera gráfico de barras horizontais agrupadas comparando os dois períodos contábeis."""
+    if not nomes_rubricas or (sum(abs(v) for v in vals_p1) == 0 and sum(abs(v) for v in vals_p2) == 0):
+        return None
+
+    fig, ax = plt.subplots(figsize=(6.4, 4.4), dpi=180)
+    fig.patch.set_facecolor("#F7FBF8")
+    ax.set_facecolor("#F7FBF8")
+
+    y = np.arange(len(nomes_rubricas))
+    altura_barra = 0.35
+
+    # Barras do 1º período (Verde Escuro ANS) e do 2º período (Verde Médio ANS)
+    barras_1 = ax.barh(y - altura_barra / 2, vals_p1, height=altura_barra, color="#006B38", label=label_p1)
+    barras_2 = ax.barh(y + altura_barra / 2, vals_p2, height=altura_barra, color="#4CAF7D", label=label_p2)
+
+    ax.set_yticks(y)
+    ax.set_yticklabels(nomes_rubricas, fontsize=8.5, fontweight="bold", color="#1F3328")
+    ax.invert_yaxis()  # Mantém a primeira rubrica (Contraprestação) no topo
+
+    todos_vals = [abs(v) for v in (vals_p1 + vals_p2)]
+    max_v = max(todos_vals) if todos_vals else 1.0
+    min_v = min(vals_p1 + vals_p2) if (vals_p1 + vals_p2) else 0.0
+
+    # Define margem horizontal confortável para os rótulos numéricos não cortarem
+    lim_esq = min_v * 1.35 if min_v < 0 else 0
+    lim_dir = max_v * 1.38 if max_v > 0 else 1.0
+    ax.set_xlim(lim_esq, lim_dir)
+
+    ax.xaxis.set_visible(False)
+    for spine in ("top", "right", "bottom"):
+        ax.spines[spine].set_visible(False)
+    ax.spines["left"].set_color("#B6D6C4")
+    ax.spines["left"].set_linewidth(0.9)
+    ax.tick_params(axis="y", length=0, pad=6)
+
+    # Adiciona os valores abreviados na ponta de cada barra
+    for barras, cor_txt in [(barras_1, "#004D28"), (barras_2, "#1E5E3E")]:
+        for barra in barras:
+            largura = barra.get_width()
+            deslocamento = max_v * 0.02 if largura >= 0 else -(max_v * 0.02)
+            alinhamento = "left" if largura >= 0 else "right"
+            ax.text(
+                largura + deslocamento,
+                barra.get_y() + barra.get_height() / 2.0,
+                formatar_valor_curto_grafico(largura),
+                va="center",
+                ha=alinhamento,
+                fontsize=7.6,
+                fontweight="bold",
+                color=cor_txt,
+            )
+
+    ax.set_title(
+        f"Comparativo Contabil: {label_p1} vs. {label_p2}",
+        loc="left",
+        fontsize=9.5,
+        fontweight="bold",
+        color="#006B38",
+        pad=10,
+    )
+    ax.legend(loc="lower right", frameon=True, facecolor="#FFFFFF", edgecolor="#B6D6C4", fontsize=8.0)
+
+    plt.tight_layout()
+    plt.savefig(caminho_png, dpi=180, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return caminho_png
+
+def ler_saldos_zip_contabil(url_zip, termo_digits, rubricas):
+    """Baixa o .zip em memória, extrai o CSV interno, filtra REG_ANS e soma VL_SALDO_FINAL por conta."""
+    resp = requests.get(url_zip, timeout=60)
+    resp.raise_for_status()
+
+    somas_por_rubrica = {r["nome"]: 0.0 for r in rubricas}
+    encontrou_operadora = False
+
+    with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+        arquivos_csv = [nome for nome in zf.namelist() if nome.lower().endswith(".csv")]
+        if not arquivos_csv:
+            return somas_por_rubrica, False
+
+        # Lê o CSV extraído do arquivo .zip diretamente em memória
+        with zf.open(arquivos_csv[0]) as f_csv:
+            try:
+                df = pd.read_csv(f_csv, sep=";", encoding="latin-1", dtype=str, low_memory=False)
+            except Exception:
+                f_csv.seek(0)
+                df = pd.read_csv(f_csv, sep=";", encoding="utf-8", dtype=str, low_memory=False)
+
+    col_reg = encontrar_coluna_csv(df, ["REG_ANS", "REGISTRO_OPERADORA", "CD_OPERADORA"])
+    col_conta = encontrar_coluna_csv(df, ["CD_CONTA_CONTABIL", "CONTA_CONTABIL"])
+    col_saldo = encontrar_coluna_csv(df, ["VL_SALDO_FINAL", "SALDO_FINAL"])
+
+    if not (col_reg and col_conta and col_saldo):
+        return somas_por_rubrica, False
+
+    # Filtra apenas os registros da operadora desejada (normalizando zeros à esquerda)
+    reg_norm = df[col_reg].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.lstrip("0")
+    alvo_norm = termo_digits.lstrip("0")
+    df_op = df[reg_norm == alvo_norm].copy()
+
+    if df_op.empty:
+        return somas_por_rubrica, False
+
+    encontrou_operadora = True
+
+    # Limpa o código da conta (remove pontos ou espaços) e converte VL_SALDO_FINAL para float
+    df_op["_conta_limpa"] = df_op[col_conta].fillna("").astype(str).str.replace(r"\D", "", regex=True)
+    df_op["_valor_num"] = (
+        df_op[col_saldo]
+        .fillna("0")
+        .astype(str)
+        .str.strip()
+        .str.replace(".", "", regex=False)
+        .str.replace(",", ".", regex=False)
+    )
+    df_op["_valor_num"] = pd.to_numeric(df_op["_valor_num"], errors="coerce").fillna(0.0)
+
+    # Soma VL_SALDO_FINAL para cada rubrica declarada no catálogo
+    for rub in rubricas:
+        contas_alvo = {re.sub(r"\D", "", str(c)) for c in rub.get("contas", [])}
+        soma_rub = float(df_op.loc[df_op["_conta_limpa"].isin(contas_alvo), "_valor_num"].sum())
+        somas_por_rubrica[rub["nome"]] = soma_rub
+
+    return somas_por_rubrica, encontrou_operadora
+
+
+def executar_motor_zip_contabil(item, termo_op, pasta_temp):
+    """Processa as fontes .zip contábeis da ANS e monta KPIs, tabela comparativa e gráfico."""
+    cfg = item["config"]
+    fontes = cfg.get("fontes_zip", [])
+    rubricas = cfg.get("rubricas", [])
+
+    termo_digits = re.sub(r"\D", "", termo_op)
+    resultados_periodos = {}
+    labels_periodos = []
+    algum_registro = False
+
+    for fonte in fontes:
+        p_label = fonte["periodo"]
+        labels_periodos.append(p_label)
+        somas, achou = ler_saldos_zip_contabil(fonte["url"], termo_digits, rubricas)
+        resultados_periodos[p_label] = somas
+        if achou:
+            algum_registro = True
+
+    p1 = labels_periodos[0] if len(labels_periodos) >= 1 else "Periodo 1"
+    p2 = labels_periodos[1] if len(labels_periodos) >= 2 else p1
+
+    # Identifica a rubrica base de receita (Contraprestação) para cálculo dos percentuais verticais
+    nome_receita = next((r["nome"] for r in rubricas if r.get("eh_base_receita")), rubricas[0]["nome"])
+    nome_assist = next((r["nome"] for r in rubricas if r.get("eh_sinistralidade")), None)
+
+    rec_p1 = resultados_periodos.get(p1, {}).get(nome_receita, 0.0)
+    rec_p2 = resultados_periodos.get(p2, {}).get(nome_receita, 0.0)
+
+    assist_p1 = resultados_periodos.get(p1, {}).get(nome_assist, 0.0) if nome_assist else 0.0
+    assist_p2 = resultados_periodos.get(p2, {}).get(nome_assist, 0.0) if nome_assist else 0.0
+
+    sinist_p1 = f"{(assist_p1 / rec_p1 * 100):.1f}%".replace(".", ",") if rec_p1 != 0 else "N/D"
+    sinist_p2 = f"{(assist_p2 / rec_p2 * 100):.1f}%".replace(".", ",") if rec_p2 != 0 else "N/D"
+
+    # Monta as linhas da tabela comparativa
+    linhas_tabela = []
+    nomes_graf, vals_graf_p1, vals_graf_p2 = [], [], []
+
+    for rub in rubricas:
+        r_nome = rub["nome"]
+        contas_txt = " + ".join(str(c) for c in rub.get("contas", []))
+        v1 = resultados_periodos.get(p1, {}).get(r_nome, 0.0)
+        v2 = resultados_periodos.get(p2, {}).get(r_nome, 0.0)
+
+        pct1 = f"{(v1 / rec_p1 * 100):.1f}%".replace(".", ",") if rec_p1 != 0 else "-"
+        pct2 = f"{(v2 / rec_p2 * 100):.1f}%".replace(".", ",") if rec_p2 != 0 else "-"
+
+        linhas_tabela.append([
+            r_nome,
+            contas_txt,
+            formatar_moeda_brl(v1),
+            formatar_moeda_brl(v2),
+            pct1,
+            pct2,
+        ])
+
+        nomes_graf.append(r_nome)
+        vals_graf_p1.append(v1)
+        vals_graf_p2.append(v2)
+
+    caminho_grafico = os.path.join(pasta_temp, f"{item['id']}_grafico.png")
+    grafico_ok = gerar_grafico_comparativo_contabil(
+        nomes_graf, vals_graf_p1, vals_graf_p2, p1, p2, caminho_grafico
+    ) if algum_registro else None
+
+    return {
+        "id": item["id"],
+        "formato": "contabil_diops",
+        "titulo": item.get("titulo_pdf", "Demonstracoes Contabeis (DIOPS) - Receitas e Despesas"),
+        "subtitulo": f"Operadora (REG_ANS): {termo_op} | Fontes: Dados Abertos ANS ({p1} e {p2})",
+        "conteudo": {
+            "tem_dados": algum_registro,
+            "periodo_1": p1,
+            "periodo_2": p2,
+            "kpis": [
+                (f"CONTRAPRESTACAO ({p1})", formatar_moeda_brl(rec_p1) if algum_registro else "N/D"),
+                (f"CONTRAPRESTACAO ({p2})", formatar_moeda_brl(rec_p2) if algum_registro else "N/D"),
+                (f"SINISTRALIDADE ({p1})", sinist_p1),
+                (f"SINISTRALIDADE ({p2})", sinist_p2),
+            ],
+            "colunas": ["Rubrica Contabil", "Conta(s)", f"{p1} (R$)", f"{p2} (R$)", f"% Rec. {p1}", f"% Rec. {p2}"],
+            "linhas": linhas_tabela,
+            "grafico": grafico_ok,
+            "resumo_executivo": (
+                f"Contraprestacao (31+321): {formatar_moeda_brl(rec_p1)} ({p1}) e "
+                f"{formatar_moeda_brl(rec_p2)} ({p2}). Sinistralidade assistencial (41): "
+                f"{sinist_p1} ({p1}) vs. {sinist_p2} ({p2})."
+                if algum_registro
+                else f"Nenhum lancamento contabil encontrado no DIOPS ({p1}/{p2}) para o REG_ANS {termo_op}."
+            ),
+        },
+    }
+
+    # --- 5. RENDERIZAÇÃO DE DEMONSTRAÇÕES CONTÁBEIS DIOPS (BOLETIM VERDE ANS) ---
+    elif formato == "contabil_diops":
+        desenhar_cabecalho_boletim_ans(
+            pdf,
+            titulo,
+            subtitulo,
+            f"DIOPS | {conteudo.get('periodo_1', '')} vs {conteudo.get('periodo_2', '')}",
+        )
+        desenhar_kpi_strip_ans(pdf, y_top=25.5, kpis=conteudo.get("kpis", []))
+
+        if not conteudo.get("tem_dados"):
+            pdf.set_xy(10, 48)
+            pdf.set_font("Arial", "I", 10)
+            pdf.set_text_color(80, 90, 85)
+            pdf.cell(277, 10, "Nenhum registro contabil encontrado para o REG_ANS informado nos arquivos DIOPS.")
+            return
+
+        # Faixa de título da seção
+        y_sec = 43.0
+        pdf.set_fill_color(238, 246, 241)
+        pdf.rect(10, y_sec, 277, 6.5, "F")
+        pdf.set_fill_color(0, 107, 56)
+        pdf.rect(10, y_sec, 2.0, 6.5, "F")
+
+        pdf.set_xy(14, y_sec + 0.7)
+        pdf.set_font("Arial", "B", 9.2)
+        pdf.set_text_color(0, 107, 56)
+        pdf.cell(270, 5, "Composicao Contabil por Rubrica (VL_SALDO_FINAL) e Participacao sobre Contraprestacao")
+
+        # Tabela comparativa à esquerda (largura total = 152 mm -> 44 + 16 + 30 + 30 + 16 + 16)
+        y_tab = y_sec + 8.5
+        colunas = conteudo.get("colunas", [])
+        linhas = conteudo.get("linhas", [])
+        larguras_col = [44.0, 16.0, 30.0, 30.0, 16.0, 16.0]
+        h_row = 7.5
+
+        pdf.set_fill_color(0, 107, 56)
+        pdf.set_draw_color(182, 214, 196)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("Arial", "B", 7.3)
+
+        x_t = 10.0
+        for idx_c, (c_nome, w_c) in enumerate(zip(colunas, larguras_col)):
+            pdf.set_xy(x_t, y_tab)
+            alinhamento = "L" if idx_c == 0 else ("C" if idx_c == 1 else "R")
+            pdf.cell(w_c, h_row, limpar_texto_pdf(c_nome), border=1, align=alinhamento, fill=True)
+            x_t += w_c
+
+        y_r = y_tab + h_row
+        for r_idx, row in enumerate(linhas):
+            # Destaca a primeira linha (Contraprestação) em verde suave
+            if r_idx == 0:
+                pdf.set_fill_color(218, 238, 226)
+                pdf.set_font("Arial", "B", 7.3)
+                pdf.set_text_color(0, 82, 43)
+            else:
+                if r_idx % 2 == 1:
+                    pdf.set_fill_color(246, 250, 247)
+                else:
+                    pdf.set_fill_color(255, 255, 255)
+                pdf.set_font("Arial", "", 7.2)
+                pdf.set_text_color(35, 45, 40)
+
+            x_t = 10.0
+            for idx_c, (val_c, w_c) in enumerate(zip(row, larguras_col)):
+                pdf.set_xy(x_t, y_r)
+                alinhamento = "L" if idx_c == 0 else ("C" if idx_c == 1 else "R")
+                pdf.cell(w_c, h_row, limpar_texto_pdf(val_c), border=1, align=alinhamento, fill=True)
+                x_t += w_c
+            y_r += h_row
+
+        # Nota metodológica discreta abaixo da tabela
+        pdf.set_xy(10, y_r + 2.5)
+        pdf.set_font("Arial", "I", 7.2)
+        pdf.set_text_color(90, 105, 97)
+        pdf.multi_cell(
+            152,
+            3.8,
+            "Nota: Valores acumulados extraidos da variavel VL_SALDO_FINAL (DIOPS/ANS). "
+            "Percentuais calculados sobre o total da Contraprestacao (contas 31 + 321).",
+        )
+
+        # Gráfico comparativo à direita (x = 165 mm até 287 mm -> 122 mm de largura)
+        caminho_graf = conteudo.get("grafico")
+        if caminho_graf and os.path.exists(caminho_graf):
+            from PIL import Image
+            with Image.open(caminho_graf) as im:
+                w_px, h_px = im.size
+            escala = min(122.0 / w_px, 145.0 / h_px)
+            w_mm = w_px * escala
+            x_g = 165.0 + (122.0 - w_mm) / 2.0
+            pdf.image(caminho_graf, x=x_g, y=y_tab, w=w_mm)
+
 # ==============================================================================
 # BLOCO 6: RENDERIZADOR UNIVERSAL DE PDF (IMAGENS, TEXTOS E TABELAS)
 # ==============================================================================
@@ -1731,6 +2099,10 @@ def resumir_linha_tabela(bloco, metricas):
             return "Documento sem trechos correspondentes ao filtro.", "Sem registros"
         return txt[:200] + ("..." if len(txt) > 200 else ""), "Texto extraido"
 
+    if formato == "contabil_diops" and isinstance(conteudo, dict):
+        status = "Base contabil consolidada" if conteudo.get("tem_dados") else "Sem registros"
+        return conteudo.get("resumo_executivo", "Demonstracoes contabeis processadas."), status
+
     return "Bloco processado na emissao atual.", "Processado"
 
 
@@ -1936,6 +2308,8 @@ if st.button("Gerar Relatório", type="primary"):
                             res = executar_motor_pdf_tabela(item)
                         elif tipo == "csv_estatisticas_nip":
                             res = executar_motor_csv_nip(item, termo, plano_datas, usar_periodo_padrao, pasta_temp)
+                        elif tipo == "zip_contabil_ans":
+                            res = executar_motor_zip_contabil(item, termo, pasta_temp)
                         else:
                             raise ValueError(f"Tipo de bloco desconhecido no catálogo: {tipo}")
 
