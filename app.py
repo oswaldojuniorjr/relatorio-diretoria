@@ -17,7 +17,7 @@ import os
 import io
 import zipfile  # Permite abrir e extrair arquivos .zip diretamente em memória
 import numpy as np  # Auxilia no posicionamento das barras agrupadas no gráfico
-
+import streamlit as st
 
 # ==============================================================================
 # BLOCO 1: CONFIGURAÇÃO INICIAL E CACHE DO NAVEGADOR
