@@ -1432,6 +1432,10 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
     Recebe o dicionário padronizado de qualquer motor e desenha no PDF
     conforme o formato: 'imagem', 'texto', 'tabela' ou 'estatisticas_nip'.
     """
+    # Proteção contra blocos vazios/None
+    if not isinstance(resultado_bloco, dict):
+        return
+        
     formato = resultado_bloco["formato"]
     titulo = resultado_bloco["titulo"]
     subtitulo = resultado_bloco["subtitulo"]
@@ -1944,9 +1948,10 @@ if st.button("Gerar Relatório", type="primary"):
                         else:
                             raise ValueError(f"Tipo de bloco desconhecido no catálogo: {tipo}")
 
+                        # Adiciona os resultados válidos à lista final (ignorando eventuais retornos None)
                         if isinstance(res, list):
-                            resultados_finais.extend(res)
-                        else:
+                            resultados_finais.extend([r for r in res if isinstance(r, dict)])
+                        elif isinstance(res, dict):
                             resultados_finais.append(res)
 
                         barra_progresso.progress((idx + 1) / total_etapas)
