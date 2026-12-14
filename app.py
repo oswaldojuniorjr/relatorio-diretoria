@@ -1080,14 +1080,20 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
     urls_por_ano = cfg.get("urls_por_ano", {})
 
     if usar_padrao:
-        anos_alvo = sorted(urls_por_ano.keys())[-1:]
+        anos_alvo = sorted(urls_por_ano.keys(), key=lambda x: int(x))[-1:]
         dt_ini_num, dt_fim_num = None, None
         periodo_txt = f"Ano {anos_alvo[0]}" if anos_alvo else "Padrao"
     else:
-        mapa_m = {"jan": 1, "fev": 2, "mar": 3, "abr": 4, "mai": 5, "jun": 6, "jul": 7, "ago": 8, "set": 9, "out": 10, "nov": 11, "dez": 12}
+        mapa_m = {
+            "jan": 1, "fev": 2, "mar": 3, "abr": 4, "mai": 5, "jun": 6,
+            "jul": 7, "ago": 8, "set": 9, "out": 10, "nov": 11, "dez": 12
+        }
         dt_ini_num = int(ano_ini) * 100 + mapa_m.get(mes_ini.lower().strip(), 1)
         dt_fim_num = int(ano_fim) * 100 + mapa_m.get(mes_fim.lower().strip(), 12)
-        anos_alvo = [ano for ano in sorted(urls_por_ano.keys()) if int(ano_ini) <= int(ano) <= int(ano_fim)]
+        anos_alvo = [
+            ano for ano in sorted(urls_por_ano.keys(), key=lambda x: int(x))
+            if int(ano_ini) <= int(ano) <= int(ano_fim)
+        ]
         periodo_txt = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
 
     termo_digits = re.sub(r"\D", "", termo_op)
@@ -1108,11 +1114,11 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
 
         col_reg = encontrar_coluna_csv(df_ano, ["REGISTRO_OPERADORA", "CD_OPERADORA", "REG_ANS"])
         col_nome = encontrar_coluna_csv(df_ano, ["NOME_OPERADORA", "RAZAO_SOCIAL", "NO_RAZAO_SOCIAL"])
-        col_comp = encontrar_coluna_csv(df_ano, ["COMPETENCIA", "DT_NOTIFICACAO", "DATA_NOTIFICACAO", "ANO_MES"])
         col_dem = encontrar_coluna_csv(df_ano, ["NR_DEMANDA", "NUMERO_DEMANDA", "ID_DEMANDA"])
         if not col_dem:
             continue
 
+        # 1. Filtro por operadora (código normalizado sem zeros à esquerda ou razão social)
         mask_op = pd.Series(False, index=df_ano.index)
         if termo_digits and col_reg:
             reg_norm = df_ano[col_reg].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.lstrip("0")
@@ -1124,10 +1130,27 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
         if df_sub.empty:
             continue
 
-        if dt_ini_num and dt_fim_num and col_comp:
-            comp_digits = df_sub[col_comp].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.slice(0, 6)
-            comp_num = pd.to_numeric(comp_digits, errors="coerce")
-            df_sub = df_sub[(comp_num >= dt_ini_num) & (comp_num <= dt_fim_num)]
+        # 2. Filtro por período usando ANO_REFERENCIA e MES_REFERENCIA (AAAAMM)
+        if dt_ini_num and dt_fim_num:
+            col_ano_ref = encontrar_coluna_csv(df_sub, ["ANO_REFERENCIA", "ANO"])
+            col_mes_ref = encontrar_coluna_csv(df_sub, ["MES_REFERENCIA", "MES"])
+            col_comp = encontrar_coluna_csv(df_sub, ["COMPETENCIA", "DT_NOTIFICACAO", "DATA_NOTIFICACAO", "ANO_MES"])
+
+            if col_ano_ref and col_mes_ref:
+                ano_num = pd.to_numeric(
+                    df_sub[col_ano_ref].fillna("").astype(str).str.replace(r"\D", "", regex=True),
+                    errors="coerce",
+                )
+                mes_num = pd.to_numeric(
+                    df_sub[col_mes_ref].fillna("").astype(str).str.replace(r"\D", "", regex=True),
+                    errors="coerce",
+                )
+                comp_num = (ano_num * 100) + mes_num
+                df_sub = df_sub[(comp_num >= dt_ini_num) & (comp_num <= dt_fim_num)]
+            elif col_comp:
+                comp_digits = df_sub[col_comp].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.slice(0, 6)
+                comp_num = pd.to_numeric(comp_digits, errors="coerce")
+                df_sub = df_sub[(comp_num >= dt_ini_num) & (comp_num <= dt_fim_num)]
 
         if not df_sub.empty:
             dfs_filtrados.append(df_sub)
