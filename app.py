@@ -1174,7 +1174,6 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
         }
     }
 
-
 # ==============================================================================
 # BLOCO 6: RENDERIZADOR UNIVERSAL DE PDF (IMAGENS, TEXTOS E TABELAS)
 # ==============================================================================
@@ -1194,7 +1193,6 @@ def desenhar_cabecalho_pagina(pdf, titulo, subtitulo):
     pdf.set_text_color(90, 90, 90)
     pdf.cell(0, 5, limpar_texto_pdf(subtitulo), ln=True)
 
-    # Linha divisória discreta abaixo do cabeçalho
     pdf.set_draw_color(200, 200, 200)
     pdf.line(10, 22, 287, 22)
     pdf.ln(3)
@@ -1202,6 +1200,7 @@ def desenhar_cabecalho_pagina(pdf, titulo, subtitulo):
 
 def desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, pagina_tag):
     """Cabeçalho institucional verde ANS no padrão de boletim informativo."""
+    pdf.add_page()
     pdf.set_fill_color(0, 107, 56)
     pdf.rect(10, 8, 277, 15, "F")
 
@@ -1283,7 +1282,10 @@ def desenhar_par_tabela_grafico_ans(pdf, y_inicio, altura_bloco, titulo_sec, tab
             pdf.set_font("Arial", "B", 7.6)
             pdf.set_text_color(0, 82, 43)
         else:
-            pdf.set_fill_color(246, 250, 247) if r_idx % 2 == 1 else pdf.set_fill_color(255, 255, 255)
+            if r_idx % 2 == 1:
+                pdf.set_fill_color(246, 250, 247)
+            else:
+                pdf.set_fill_color(255, 255, 255)
             pdf.set_font("Arial", "", 7.4)
             pdf.set_text_color(35, 45, 40)
 
@@ -1309,17 +1311,16 @@ def desenhar_par_tabela_grafico_ans(pdf, y_inicio, altura_bloco, titulo_sec, tab
 def renderizar_bloco_no_pdf(pdf, resultado_bloco):
     """
     Recebe o dicionário padronizado de qualquer motor e desenha no PDF
-    conforme o formato: 'imagem', 'texto' ou 'tabela'.
+    conforme o formato: 'imagem', 'texto', 'tabela' ou 'estatisticas_nip'.
     """
     formato = resultado_bloco["formato"]
     titulo = resultado_bloco["titulo"]
     subtitulo = resultado_bloco["subtitulo"]
     conteudo = resultado_bloco["conteudo"]
 
-    desenhar_cabecalho_pagina(pdf, titulo, subtitulo)
-
     # --- 1. RENDERIZAÇÃO DE IMAGEM (POWER BI OU PRINT DE SITE) ---
     if formato == "imagem":
+        desenhar_cabecalho_pagina(pdf, titulo, subtitulo)
         from PIL import Image
         with Image.open(conteudo) as im:
             w_px, h_px = im.size
@@ -1330,20 +1331,20 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
 
     # --- 2. RENDERIZAÇÃO DE TEXTO EXTRAÍDO DE PDF PÚBLICO ---
     elif formato == "texto":
+        desenhar_cabecalho_pagina(pdf, titulo, subtitulo)
         pdf.set_xy(10, 25)
         pdf.set_font("Arial", "", 10)
         texto_limpo = limpar_texto_pdf(conteudo)
-        # multi_cell quebra linhas e cria novas páginas automaticamente se o texto for longo
         pdf.multi_cell(w=277, h=5.5, txt=texto_limpo)
 
     # --- 3. RENDERIZAÇÃO DE TABELA (EXCEL, CSV OU TABELA DE PDF) ---
     elif formato == "tabela":
+        desenhar_cabecalho_pagina(pdf, titulo, subtitulo)
         colunas = conteudo["colunas"]
         linhas = conteudo["linhas"]
         texto_intro = conteudo.get("texto_intro", "")
 
         y_atual = 25
-        # Se houver texto introdutório configurado, escreve antes da tabela
         if texto_intro:
             pdf.set_xy(10, y_atual)
             pdf.set_font("Arial", "", 10.5)
@@ -1375,13 +1376,11 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         desenhar_cabecalho_tabela()
 
         for idx_linha, linha in enumerate(linhas):
-            # Se chegar perto da borda inferior (190 mm), quebra página e repete cabeçalho
             if pdf.get_y() > 190:
                 desenhar_cabecalho_pagina(pdf, f"{titulo} (Continuacao)", subtitulo)
                 pdf.set_xy(10, 25)
                 desenhar_cabecalho_tabela()
 
-            # Efeito zebrado suave nas linhas pares
             preencher = (idx_linha % 2 == 1)
             if preencher:
                 pdf.set_fill_color(242, 245, 250)
@@ -1391,13 +1390,12 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
                 pdf.cell(largura_col, altura_linha, txt_val, border=1, align="C", fill=preencher)
             pdf.ln()
 
-     # --- 4. RENDERIZAÇÃO OPÇÃO A: 2 TABELAS À ESQUERDA + 2 GRÁFICOS À DIREITA ---
-    
+    # --- 4. RENDERIZAÇÃO DE ESTATÍSTICAS NIP (2 PÁGINAS BOLETIM VERDE ANS) ---
     elif formato == "estatisticas_nip":
         total_dem = conteudo.get("total_demandas", 0)
         total_fmt = f"{total_dem:,}".replace(",", ".")
 
-        # --- PÁGINA 1 DO PDA NIP: PERFIL DEMOGRÁFICO (FAIXA ETÁRIA + SEXO) ---
+        # PÁGINA 1: PERFIL DEMOGRÁFICO (FAIXA ETÁRIA + SEXO)
         desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, "PDA NIP | Pagina 1 de 2 (Perfil Demografico)")
         desenhar_kpi_strip_ans(
             pdf,
@@ -1430,8 +1428,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             caminho_grafico=conteudo.get("grafico_sexo"),
         )
 
-        # --- PÁGINA 2 DO PDA NIP: CONTRATAÇÃO E CLASSIFICAÇÃO REGULATÓRIA ---
-        pdf.add_page()
+        # PÁGINA 2: CONTRATAÇÃO E CLASSIFICAÇÃO REGULATÓRIA
         desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, "PDA NIP | Pagina 2 de 2 (Contratacao e Classificacao)")
         desenhar_kpi_strip_ans(
             pdf,
