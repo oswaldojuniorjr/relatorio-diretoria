@@ -254,7 +254,7 @@ with col_ini1:
 with col_ini2:
     ano_ini = st.selectbox("Ano Inicial:", ANOS_LISTA, index=len(ANOS_LISTA)-1, disabled=usar_periodo_padrao)
 with col_fim1:
-    mes_fim = st.selectbox("Mês Final:", MESES_LISTA, index=4, disabled=usar_periodo_padrao)
+    mes_fim = st.selectbox("Mês Final:", MESES_LISTA, index=10, disabled=usar_periodo_padrao)
 with col_fim2:
     ano_fim = st.selectbox("Ano Final:", ANOS_LISTA, index=len(ANOS_LISTA)-1, disabled=usar_periodo_padrao)
 
