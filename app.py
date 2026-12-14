@@ -662,10 +662,13 @@ def capturar_texto_powerbi(page, limite_itens=16):
     return limpos
 
 def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, pasta_temp):
-    """Executa interações pós-filtro e tira um print adicional (ex: Modo de Foco da tabela)."""
+    """Executa interações pós-filtro e tira um print adicional (ex: Modo de Foco ou Cobertura IGR)."""
     acao = cap_cfg.get("acao")
     caminho_extra = os.path.join(pasta_temp, f"{item['id']}_{cap_cfg.get('id_sufixo', 'extra')}.png")
 
+    # ==========================================================================
+    # AÇÃO 1: PAINEL 1 (PÁG. 6) - MATRIZ DE TEMA/SUBTEMA EM MODO DE FOCO
+    # ==========================================================================
     if acao == "tabela_tema_subtema_pag6":
         slicers = page.locator("div.slicer-container:visible")
         px, py = 1138, 178
@@ -713,7 +716,10 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
         ).first
 
         if visual_tabela.is_visible():
-            cab_pct = visual_tabela.locator("div.pivotTableCellWrap, [role='columnheader']", has_text=re.compile(r"^\s*%\s*$")).first
+            cab_pct = visual_tabela.locator(
+                "div.pivotTableCellWrap, [role='columnheader']",
+                has_text=re.compile(r"^\s*%\s*$")
+            ).first
             if cab_pct.is_visible():
                 cab_pct.click()
             else:
@@ -735,19 +741,18 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
             if btn_foco.is_visible():
                 btn_foco.click()
             elif box_v:
-                # Posição exata do ícone "Modo de foco" no canto superior direito do visual (penúltimo ícone antes de "...")
+                # Posição exata do ícone "Modo de foco" no canto superior direito do visual
                 page.mouse.click(box_v["x"] + box_v["width"] - 36, box_v["y"] + 12)
 
             page.wait_for_timeout(2500)
             page.mouse.move(10, 10)
             page.wait_for_timeout(300)
 
-            # 4. Recorta SOMENTE o corpo da tabela no Modo de Foco (sem o título e sem "Voltar ao relatório")
+            # 4. Recorta SOMENTE o corpo da tabela no Modo de Foco
             tabela_foco = page.locator("div.pivotTableContainer:visible").first
             if tabela_foco.is_visible():
                 box_t = tabela_foco.bounding_box()
                 if box_t:
-                    # Ajusta a largura exata das 3 colunas (Tema/Subtema + Qtd + %) sem pegar espaço vazio à direita
                     largura_util = min(box_t["width"], 450)
                     page.screenshot(
                         path=caminho_extra,
@@ -761,7 +766,6 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
                 else:
                     tabela_foco.screenshot(path=caminho_extra)
             else:
-                # Fallback geométrico calibrado pela tela de Modo de Foco (1366x768)
                 page.screenshot(
                     path=caminho_extra,
                     clip={"x": 45, "y": 158, "width": 440, "height": 545}
@@ -769,6 +773,9 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
         else:
             page.screenshot(path=caminho_extra, full_page=True)
 
+    # ==========================================================================
+    # AÇÃO 2: PAINEL 3 IGR (PÁG. 7) - SEGMENTO EXCLUSIVAMENTE ODONTOLÓGICO
+    # ==========================================================================
     elif acao == "selecionar_cobertura_odontologica_igr":
         # 1. Localiza o slicer 'Cobertura assistencial' (2º filtro da barra superior) e abre o dropdown
         slicer_cob = page.locator(
@@ -783,7 +790,7 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
             page.locator("div.slicer-dropdown-menu").nth(1).click()
         page.wait_for_timeout(1200)
 
-        # 2. Localiza e seleciona a opção 'Exclusivamente odontológica' (seleção única / radio button)
+        # 2. Localiza e seleciona a opção 'Exclusivamente odontológica' (seleção única)
         opcao_odonto = page.locator(
             "div.slicerItemContainer:visible",
             has_text=re.compile(r"Exclusivamente odontol", re.I)
@@ -792,8 +799,10 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
         if opcao_odonto.is_visible():
             opcao_odonto.click()
         else:
-            # Fallback via busca textual direta na janela suspensa
-            page.get_by_text(re.compile(r"Exclusivamente odontol", re.I)).locator("visible=true").first.click()
+            # Fallback seguro: só clica se o texto estiver realmente visível
+            texto_odonto = page.get_by_text(re.compile(r"Exclusivamente odontol", re.I)).locator("visible=true").first
+            if texto_odonto.is_visible():
+                texto_odonto.click()
         page.wait_for_timeout(800)
 
         # 3. Fecha o dropdown clicando na barra superior neutra e aguarda os gráficos atualizarem
@@ -803,9 +812,12 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
         # 4. Salva o segundo print da Página 7 (Segmento Exclusivamente Odontológico)
         page.screenshot(path=caminho_extra, full_page=True)
 
+    # ==========================================================================
+    # AÇÃO PADRÃO: PRINT DA TELA INTEIRA
+    # ==========================================================================
     else:
         page.screenshot(path=caminho_extra, full_page=True)
-   
+
     return {
         "id": f"{item['id']}_{cap_cfg.get('id_sufixo', 'extra')}",
         "formato": "imagem",
@@ -1970,10 +1982,12 @@ if st.button("Gerar Relatório", type="primary"):
             st.success("Relatório(s) pronto(s) para download!")
 
         except Exception as e:
+            import traceback
             barra_progresso.empty()
             status_text.empty()
             st.error(f"Erro durante a geração do relatório: {e}")
-
+            st.code(traceback.format_exc())
+      
 prontos = st.session_state.get("relatorios_prontos")
 if prontos:
     col_btn1, col_btn2 = st.columns(2)
