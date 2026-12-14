@@ -1324,7 +1324,6 @@ def formatar_moeda_brl(valor):
     inteiro_fmt = f"{int(inteiro):,}".replace(",", ".")
     return f"{sinal}R$ {inteiro_fmt},{decimal}"
 
-
 def formatar_valor_curto_grafico(valor):
     """Abrevia valores grandes para rótulos limpos no gráfico (Bi, Mi, Mil)."""
     sinal = "-" if valor < 0 else ""
@@ -1336,7 +1335,6 @@ def formatar_valor_curto_grafico(valor):
     if v >= 1_000:
         return f"{sinal}R$ {v / 1_000:.0f} Mil"
     return f"{sinal}R$ {v:.0f}"
-
 
 def gerar_grafico_comparativo_contabil(nomes_rubricas, vals_p1, vals_p2, label_p1, label_p2, caminho_png):
     """Gera gráfico de barras horizontais agrupadas comparando os dois períodos contábeis."""
@@ -1464,7 +1462,6 @@ def ler_saldos_zip_contabil(url_zip, termo_digits, rubricas):
 
     return somas_por_rubrica, encontrou_operadora
 
-
 def executar_motor_zip_contabil(item, termo_op, pasta_temp):
     """Processa as fontes .zip contábeis da ANS e monta KPIs, tabela comparativa e gráfico."""
     cfg = item["config"]
@@ -1559,7 +1556,6 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
         },
     }
 
- 
 
 # ==============================================================================
 # BLOCO 6: RENDERIZADOR UNIVERSAL DE PDF (IMAGENS, TEXTOS, TABELAS E BOLETINS)
