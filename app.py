@@ -627,58 +627,72 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
     caminho_extra = os.path.join(pasta_temp, f"{item['id']}_{cap_cfg.get('id_sufixo', 'extra')}.png")
 
     if acao == "tabela_tema_subtema_pag6":
-        # 1. Descobre a posição exata do texto "Visualize em tabela" e varre os pontos do ícone logo abaixo
-        lbl = page.locator("div.visualContainer:visible", has_text=re.compile(r"Visualize em tabela", re.I)).first
-        box_lbl = lbl.bounding_box() if lbl.is_visible() else None
-
+        # 1. Usa o último slicer visível ("Período desejado") como âncora real da barra azul
+        slicers = page.locator("div.slicer-container:visible")
         pontos_clique = []
-        if box_lbl:
-            cx = box_lbl["x"] + (box_lbl["width"] / 2)
-            cy = box_lbl["y"] + box_lbl["height"] + 18
-            pontos_clique.extend([(cx, cy), (cx, cy + 8), (cx - 6, cy + 4), (cx + 6, cy + 4)])
 
-        # Coordenadas calibradas para viewport 1366x768 (quadrado branco à direita de "Período desejado")
-        pontos_clique.extend([(1116, 178), (1126, 178), (1116, 185), (1126, 185)])
+        if slicers.count() > 0:
+            ultimo_slicer = slicers.nth(slicers.count() - 1)
+            box_s = ultimo_slicer.bounding_box()
+            if box_s:
+                # O botão de tabela fica imediatamente à direita do último slicer, na mesma faixa vertical
+                x_base = box_s["x"] + box_s["width"] + 28
+                y_base = box_s["y"] + (box_s["height"] * 0.62)
+                pontos_clique.extend([
+                    (x_base, y_base),
+                    (x_base + 12, y_base),
+                    (x_base - 10, y_base),
+                    (x_base, y_base + 8),
+                ])
 
+        trocou = False
         for px, py in pontos_clique:
             page.mouse.move(px, py)
-            page.wait_for_timeout(200)
+            page.wait_for_timeout(250)
             page.mouse.click(px, py)
-            page.wait_for_timeout(1800)
+            page.wait_for_timeout(2000)
 
-            # Confirma se o painel realmente trocou para a visão de tabela ("Visualize em gráfico" aparece)
-            if page.get_by_text(re.compile(r"Visualize em gr[aá]fico", re.I)).first.is_visible():
+            if page.locator("div.visualContainer:visible", has_text=re.compile(r"Qtd e % de demandas NIP por tema e subtema", re.I)).first.is_visible():
+                trocou = True
                 break
 
-        page.wait_for_timeout(1500)
+        # Diagnóstico visual: se não trocou, marca com pontos vermelhos onde o mouse clicou para vermos no print
+        if not trocou and pontos_clique:
+            page.evaluate("""(pts) => {
+                for (const [x, y] of pts) {
+                    const d = document.createElement('div');
+                    d.style.cssText = `position:fixed;left:${x-5}px;top:${y-5}px;width:10px;height:10px;background:red;border:2px solid yellow;border-radius:50%;z-index:999999;`;
+                    document.body.appendChild(d);
+                }
+            }""", pontos_clique)
+            page.screenshot(path=caminho_extra, full_page=True)
+            return {
+                "formato": "imagem",
+                "titulo": cap_cfg.get("titulo_pdf", item["titulo_pdf"]),
+                "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
+                "conteudo": caminho_extra,
+                "resumo_tela": []
+            }
 
-        # 2. Localiza a matriz "Qtd e % de demandas NIP por tema e subtema"
+        # 2. Localiza a matriz "Qtd e % de demandas NIP por tema e subtema" e ordena pela coluna "%"
         visual_tabela = page.locator(
             "div.visualContainer:visible",
             has_text=re.compile(r"Qtd e % de demandas NIP por tema e subtema", re.I)
         ).first
 
-        if visual_tabela.is_visible():
-            # Clica no cabeçalho da coluna "%" para ordenar do maior para o menor
-            cab_pct = visual_tabela.locator(
-                "div.columnHeaders [role='columnheader'], div.pivotTableCellWrap",
-                has_text=re.compile(r"^\s*%\s*$")
-            ).first
-            if cab_pct.is_visible():
-                cab_pct.click()
-            else:
-                box_v = visual_tabela.bounding_box()
-                if box_v:
-                    page.mouse.click(box_v["x"] + box_v["width"] - 26, box_v["y"] + 36)
-            page.wait_for_timeout(2500)
-
-            visual_tabela.screenshot(path=caminho_extra)
+        cab_pct = visual_tabela.locator(
+            "div.columnHeaders [role='columnheader'], div.pivotTableCellWrap",
+            has_text=re.compile(r"^\s*%\s*$")
+        ).first
+        if cab_pct.is_visible():
+            cab_pct.click()
         else:
-            # Fallback de recorte calibrado exclusivamente na metade direita (sem invadir o quadro esquerdo)
-            page.screenshot(
-                path=caminho_extra,
-                clip={"x": 705, "y": 245, "width": 495, "height": 475}
-            )
+            box_v = visual_tabela.bounding_box()
+            if box_v:
+                page.mouse.click(box_v["x"] + box_v["width"] - 26, box_v["y"] + 36)
+        page.wait_for_timeout(2500)
+
+        visual_tabela.screenshot(path=caminho_extra)
 
     else:
         page.screenshot(path=caminho_extra, full_page=True)
