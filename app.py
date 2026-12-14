@@ -2358,8 +2358,10 @@ if st.button("Gerar Relatório", type="primary"):
     else:
         termo = registro.strip()
         plano_datas = gerar_plano_datas(mes_ini, ano_ini, mes_fim, ano_fim)
-        status_text = st.empty()
-        barra_progresso = st.progress(0)
+        progresso_box = st.empty()
+        with progresso_box.container():
+            status_text = st.empty()
+            barra_progresso = st.progress(0)
 
         try:
             with tempfile.TemporaryDirectory() as pasta_temp:
@@ -2438,14 +2440,16 @@ if st.button("Gerar Relatório", type="primary"):
                     "pdf_executivo": pdf_exec_bytes,
                 }
 
-            _ = barra_progresso.empty()
-            _ = status_text.empty()
+            barra_progresso.empty()
+            status_text.markdown("")
+            progresso_box.markdown("")
             st.success("Relatório(s) pronto(s) para download!")
 
         except Exception as e:
             import traceback
-            _ = barra_progresso.empty()
-            _ = status_text.empty()
+            barra_progresso.empty()
+            status_text.markdown("")
+            progresso_box.markdown("")
             st.error(f"Erro durante a geração do relatório: {e}")
             st.code(traceback.format_exc())
       
