@@ -956,139 +956,220 @@ def executar_motor_pdf_tabela(item):
 # ------------------------------------------------------------------------------
 # MOTOR 6: ESTATÍSTICAS DE DEMANDAS NIP (TABELAS COM TOTAL + GRÁFICOS DE BARRAS)
 # ------------------------------------------------------------------------------
+
+def classificar_faixa_etaria_pda(idade_val):
+    """Classifica a idade nas 7 faixas: 0-17, 18-29, 30-39, 40-49, 50-59, 60-79 e 80+."""
+    try:
+        if pd.isna(idade_val):
+            return "Nao informado"
+        idade = int(float(str(idade_val).replace(",", ".").strip()))
+        if idade < 0:
+            return "Nao informado"
+        if idade <= 17:
+            return "0-17"
+        if idade <= 29:
+            return "18-29"
+        if idade <= 39:
+            return "30-39"
+        if idade <= 49:
+            return "40-49"
+        if idade <= 59:
+            return "50-59"
+        if idade <= 79:
+            return "60-79"
+        return "80+"
+    except Exception:
+        return "Nao informado"
+
+def encontrar_coluna_csv(df, candidatos):
+    """Encontra a coluna correspondente no DataFrame ignorando maiúsculas/minúsculas e símbolos."""
+    mapa = {re.sub(r"[^a-z0-9]", "", col.lower()): col for col in df.columns}
+    for cand in candidatos:
+        chave = re.sub(r"[^a-z0-9]", "", cand.lower())
+        if chave in mapa:
+            return mapa[chave]
+    return None
+
+def montar_tabela_e_grafico_pda(serie_categorica, ordem_fixa, titulo_grafico, caminho_png, total_demandas):
+    """Gera dicionário de tabela formatada e salva gráfico de barras horizontais no estilo boletim ANS."""
+    contagem = serie_categorica.value_counts(dropna=False)
+
+    if ordem_fixa:
+        categorias = list(ordem_fixa)
+        for cat in contagem.index:
+            if cat not in categorias and int(contagem[cat]) > 0:
+                categorias.append(cat)
+    else:
+        categorias = [cat for cat in contagem.index if str(cat) != "Nao informado"]
+        if "Nao informado" in contagem.index and int(contagem["Nao informado"]) > 0:
+            categorias.append("Nao informado")
+
+    linhas, labels_graf, valores_graf, pcts_graf = [], [], [], []
+    lider_nome, lider_pct, maior_qtd = "N/D", 0.0, -1
+
+    for cat in categorias:
+        qtd = int(contagem.get(cat, 0))
+        if not ordem_fixa and qtd == 0:
+            continue
+        pct = (qtd / total_demandas * 100.0) if total_demandas > 0 else 0.0
+        linhas.append([str(cat), f"{qtd:,}".replace(",", "."), f"{pct:.2f}%".replace(".", ",")])
+        labels_graf.append(str(cat))
+        valores_graf.append(qtd)
+        pcts_graf.append(pct)
+
+        if str(cat) != "Nao informado" and qtd > maior_qtd:
+            maior_qtd = qtd
+            lider_nome = str(cat)
+            lider_pct = pct
+
+    linhas.append(["Total", f"{total_demandas:,}".replace(",", "."), "100,00%"])
+
+    if valores_graf and sum(valores_graf) > 0:
+        altura_fig = max(2.6, min(4.2, 0.36 * len(labels_graf) + 1.1))
+        fig, ax = plt.subplots(figsize=(6.2, altura_fig), dpi=180)
+        fig.patch.set_facecolor("#F7FBF8")
+        ax.set_facecolor("#F7FBF8")
+
+        y_pos = range(len(labels_graf))
+        max_v = max(valores_graf)
+        cores = ["#006B38" if v == max_v else "#2E8B57" for v in valores_graf]
+
+        barras = ax.barh(y_pos, valores_graf, color=cores, height=0.62, edgecolor="none")
+        ax.set_yticks(list(y_pos))
+        ax.set_yticklabels(labels_graf, fontsize=8.5, color="#1F3328", fontweight="bold")
+        ax.invert_yaxis()
+
+        ax.set_xlim(0, max_v * 1.32)
+        ax.xaxis.set_visible(False)
+        for spine in ("top", "right", "bottom"):
+            ax.spines[spine].set_visible(False)
+        ax.spines["left"].set_color("#B6D6C4")
+        ax.spines["left"].set_linewidth(0.9)
+        ax.tick_params(axis="y", length=0, pad=6)
+
+        for barra, v, p in zip(barras, valores_graf, pcts_graf):
+            v_txt = f"{v:,}".replace(",", ".")
+            p_txt = f"{p:.1f}%".replace(".", ",")
+            ax.text(
+                v + (max_v * 0.02),
+                barra.get_y() + barra.get_height() / 2.0,
+                f"{v_txt} ({p_txt})",
+                va="center",
+                ha="left",
+                fontsize=8.0,
+                color="#143D29",
+                fontweight="bold" if v == max_v else "normal",
+            )
+
+        ax.set_title(titulo_grafico, loc="left", fontsize=9.5, fontweight="bold", color="#006B38", pad=8)
+        plt.tight_layout()
+        plt.savefig(caminho_png, dpi=180, facecolor=fig.get_facecolor())
+        plt.close(fig)
+    else:
+        caminho_png = None
+
+    return {
+        "tabela": {"colunas": ["Categoria", "Qtd", "%"], "linhas": linhas},
+        "grafico": caminho_png,
+        "lider": f"{lider_nome} ({lider_pct:.1f}%)" if maior_qtd >= 0 else "N/D",
+    }
+
 def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp):
-    """
-    Lê os CSVs da ANS, filtra por operadora e período, calcula as tabelas de
-    Faixa Etária e Sexo (com linha de Total no rodapé) e gera os gráficos de barras.
-    """
+    """Processa os Dados Abertos NIP (PDA) por NR_DEMANDA único em 4 dimensões."""
     cfg = item["config"]
     urls_por_ano = cfg.get("urls_por_ano", {})
-    anos_alvo = sorted(urls_por_ano.keys()) if usar_padrao else [a for a in plano_datas.keys() if a in urls_por_ano]
 
-    colunas_necessarias = [
-        "NR_DEMANDA", "ANO_REFERENCIA", "MES_REFERENCIA",
-        "REGISTRO_OPERADORA", "IDADE_BENEFICIARIO", "SEXO_BENEFICIARIO"
-    ]
-    dfs = []
+    if usar_padrao:
+        anos_alvo = sorted(urls_por_ano.keys())[-1:]
+        dt_ini_num, dt_fim_num = None, None
+        periodo_txt = f"Ano {anos_alvo[0]}" if anos_alvo else "Padrao"
+    else:
+        dt_ini_num = int(ano_ini) * 100 + int(MESES_PT.index(mes_ini) + 1)
+        dt_fim_num = int(ano_fim) * 100 + int(MESES_PT.index(mes_fim) + 1)
+        anos_alvo = [ano for ano in sorted(urls_por_ano.keys()) if int(ano_ini) <= int(ano) <= int(ano_fim)]
+        periodo_txt = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
+
+    termo_digits = re.sub(r"\D", "", termo_op)
+    termo_upper = termo_op.strip().upper()
+    dfs_filtrados = []
 
     for ano in anos_alvo:
-        url = urls_por_ano[ano]
-        df_ano = pd.read_csv(
-            url, sep=";", dtype=str,
-            usecols=lambda c: c.strip() in colunas_necessarias,
-            encoding="utf-8", on_bad_lines="skip"
-        )
-        df_ano.columns = [c.strip() for c in df_ano.columns]
+        url_csv = urls_por_ano.get(ano)
+        if not url_csv:
+            continue
+        try:
+            df_ano = pd.read_csv(url_csv, sep=";", encoding="latin-1", dtype=str, low_memory=False)
+        except Exception:
+            try:
+                df_ano = pd.read_csv(url_csv, sep=";", encoding="utf-8", dtype=str, low_memory=False)
+            except Exception:
+                continue
 
-        reg_limpo = termo_op.strip().zfill(6) if termo_op.strip().isdigit() else termo_op.strip()
-        df_ano["REGISTRO_OPERADORA"] = df_ano["REGISTRO_OPERADORA"].str.strip().str.zfill(6)
-        df_ano = df_ano[df_ano["REGISTRO_OPERADORA"] == reg_limpo]
+        col_reg = encontrar_coluna_csv(df_ano, ["REGISTRO_OPERADORA", "CD_OPERADORA", "REG_ANS"])
+        col_nome = encontrar_coluna_csv(df_ano, ["NOME_OPERADORA", "RAZAO_SOCIAL", "NO_RAZAO_SOCIAL"])
+        col_comp = encontrar_coluna_csv(df_ano, ["COMPETENCIA", "DT_NOTIFICACAO", "DATA_NOTIFICACAO", "ANO_MES"])
+        col_dem = encontrar_coluna_csv(df_ano, ["NR_DEMANDA", "NUMERO_DEMANDA", "ID_DEMANDA"])
+        if not col_dem:
+            continue
 
-        if not usar_padrao and ano in plano_datas:
-            meses_num = [f"{MESES_LISTA.index(m) + 1:02d}" for m in plano_datas[ano]]
-            df_ano["MES_REFERENCIA"] = df_ano["MES_REFERENCIA"].str.strip().str.zfill(2)
-            df_ano = df_ano[df_ano["MES_REFERENCIA"].isin(meses_num)]
+        mask_op = pd.Series(False, index=df_ano.index)
+        if termo_digits and col_reg:
+            reg_norm = df_ano[col_reg].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.lstrip("0")
+            mask_op = mask_op | (reg_norm == termo_digits.lstrip("0"))
+        if col_nome:
+            mask_op = mask_op | df_ano[col_nome].fillna("").astype(str).str.upper().str.contains(re.escape(termo_upper), na=False)
 
-        if not df_ano.empty:
-            dfs.append(df_ano)
+        df_sub = df_ano[mask_op].copy()
+        if df_sub.empty:
+            continue
 
-    if not dfs:
-        return {
-            "formato": "estatisticas_nip",
-            "titulo": item["titulo_pdf"],
-            "subtitulo": f"Operadora: {termo_op} | Fonte: Dados Abertos ANS (CSV)",
-            "conteudo": {"total_demandas": 0}
-        }
+        if dt_ini_num and dt_fim_num and col_comp:
+            comp_digits = df_sub[col_comp].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.slice(0, 6)
+            comp_num = pd.to_numeric(comp_digits, errors="coerce")
+            df_sub = df_sub[(comp_num >= dt_ini_num) & (comp_num <= dt_fim_num)]
 
-    df_total = pd.concat(dfs, ignore_index=True).drop_duplicates(subset=["NR_DEMANDA"])
-    total_demandas = len(df_total)
-    total_fmt = f"{total_demandas:,}".replace(",", ".")
+        if not df_sub.empty:
+            dfs_filtrados.append(df_sub)
 
-    # --- 1. CÁLCULO FAIXA ETÁRIA (10 EM 10 ANOS) ---
-    idades = pd.to_numeric(df_total["IDADE_BENEFICIARIO"], errors="coerce")
-    bins = [-1, 9, 19, 29, 39, 49, 59, 69, 79, 200]
-    labels = ["0-9", "10-19", "20-29", "30-39", "40-49", "50-59", "60-69", "70-79", "80+"]
-    faixas = pd.cut(idades, bins=bins, labels=labels)
-    contagem_idade = faixas.value_counts().reindex(labels, fill_value=0)
+    if dfs_filtrados:
+        df_total = pd.concat(dfs_filtrados, ignore_index=True)
+        col_dem = encontrar_coluna_csv(df_total, ["NR_DEMANDA", "NUMERO_DEMANDA", "ID_DEMANDA"])
+        df_unicos = df_total.drop_duplicates(subset=[col_dem]).copy()
+    else:
+        df_unicos = pd.DataFrame()
 
-    linhas_idade = []
-    eixo_x_idade, eixo_y_idade = [], []
-    for faixa_nome, qtd in contagem_idade.items():
-        pct = (qtd / total_demandas * 100) if total_demandas > 0 else 0
-        linhas_idade.append([f"{faixa_nome} anos", f"{qtd:,}".replace(",", "."), f"{pct:.1f}%"])
-        eixo_x_idade.append(faixa_nome)
-        eixo_y_idade.append(int(qtd))
+    total_demandas = len(df_unicos)
 
-    qtd_nulos_idade = int(idades.isna().sum())
-    if qtd_nulos_idade > 0:
-        pct_nulo = (qtd_nulos_idade / total_demandas * 100)
-        linhas_idade.append(["Nao informado", f"{qtd_nulos_idade:,}".replace(",", "."), f"{pct_nulo:.1f}%"])
-        eixo_x_idade.append("N/I")
-        eixo_y_idade.append(qtd_nulos_idade)
+    if total_demandas > 0:
+        col_idade = encontrar_coluna_csv(df_unicos, ["IDADE_BENEFICIARIO", "IDADE"])
+        col_sexo = encontrar_coluna_csv(df_unicos, ["SEXO_BENEFICIARIO", "SEXO"])
+        col_plano = encontrar_coluna_csv(df_unicos, ["TIPO_PLANO_CONTRATADO", "CONTRATACAO", "TIPO_CONTRATACAO"])
+        col_classif = encontrar_coluna_csv(df_unicos, ["CLASSIFICACAO_NIP", "CLASSIFICACAO"])
 
-    # Adiciona linha de Total no rodapé da tabela de idade
-    linhas_idade.append(["Total", total_fmt, "100.0%"])
+        s_idade = df_unicos[col_idade].apply(classificar_faixa_etaria_pda) if col_idade else pd.Series(["Nao informado"] * total_demandas)
+        s_sexo = df_unicos[col_sexo].fillna("Nao informado").astype(str).str.strip().replace({"": "Nao informado", "nan": "Nao informado"}) if col_sexo else pd.Series(["Nao informado"] * total_demandas)
+        s_plano = df_unicos[col_plano].fillna("Nao informado").astype(str).str.strip().replace({"": "Nao informado", "nan": "Nao informado"}) if col_plano else pd.Series(["Nao informado"] * total_demandas)
+        s_classif = df_unicos[col_classif].fillna("Nao informado").astype(str).str.strip().replace({"": "Nao informado", "nan": "Nao informado"}) if col_classif else pd.Series(["Nao informado"] * total_demandas)
+    else:
+        s_idade = s_sexo = s_plano = s_classif = pd.Series(dtype=str)
 
-    # --- 2. CÁLCULO SEXO ---
-    mapa_sexo = {"F": "Feminino", "M": "Masculino"}
-    sexos = df_total["SEXO_BENEFICIARIO"].fillna("").str.strip().str.upper().map(mapa_sexo).fillna("Nao informado")
-    contagem_sexo = sexos.value_counts()
+    ordem_faixas = ["0-17", "18-29", "30-39", "40-49", "50-59", "60-79", "80+", "Nao informado"]
 
-    linhas_sexo = []
-    eixo_x_sexo, eixo_y_sexo = [], []
-    for sexo_nome, qtd in contagem_sexo.items():
-        pct = (qtd / total_demandas * 100) if total_demandas > 0 else 0
-        linhas_sexo.append([sexo_nome, f"{qtd:,}".replace(",", "."), f"{pct:.1f}%"])
-        eixo_x_sexo.append(sexo_nome)
-        eixo_y_sexo.append(int(qtd))
+    res_idade = montar_tabela_e_grafico_pda(s_idade, ordem_faixas, "Distribuicao por Faixa Etaria (NR_DEMANDA)", os.path.join(pasta_temp, f"{item['id']}_idade.png"), total_demandas)
+    res_sexo = montar_tabela_e_grafico_pda(s_sexo, None, "Distribuicao por Sexo do Beneficiario (NR_DEMANDA)", os.path.join(pasta_temp, f"{item['id']}_sexo.png"), total_demandas)
+    res_plano = montar_tabela_e_grafico_pda(s_plano, None, "Distribuicao por Tipo de Plano Contratado (NR_DEMANDA)", os.path.join(pasta_temp, f"{item['id']}_plano.png"), total_demandas)
+    res_classif = montar_tabela_e_grafico_pda(s_classif, None, "Distribuicao por Classificacao NIP (NR_DEMANDA)", os.path.join(pasta_temp, f"{item['id']}_classif.png"), total_demandas)
 
-    # Adiciona linha de Total no rodapé da tabela de sexo
-    linhas_sexo.append(["Total", total_fmt, "100.0%"])
-
-    # --- 3. GERAÇÃO DOS GRÁFICOS DE BARRAS ---
-    def salvar_grafico_barras(categorias, valores, titulo_graf, caminho_saida, cor="#1E4682"):
-        fig, ax = plt.subplots(figsize=(6.2, 2.7), dpi=180)
-        barras = ax.bar(categorias, valores, color=cor, width=0.55)
-        ax.set_title(titulo_graf, fontsize=10, fontweight="bold", color="#142850", pad=10)
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-        ax.spines["left"].set_visible(False)
-        ax.yaxis.set_visible(False)
-        ax.tick_params(axis="x", labelsize=8)
-
-        # Rótulos de valor em cima de cada barra
-        max_val = max(valores) if valores else 1
-        ax.set_ylim(0, max_val * 1.22)
-        for barra in barras:
-            altura = barra.get_height()
-            ax.text(
-                barra.get_x() + barra.get_width() / 2, altura + (max_val * 0.03),
-                f"{int(altura):,}".replace(",", "."),
-                ha="center", va="bottom", fontsize=7.5, fontweight="bold", color="#222222"
-            )
-        plt.tight_layout()
-        plt.savefig(caminho_saida)
-        plt.close(fig)
-
-    img_graf_idade = os.path.join(pasta_temp, f"{item['id']}_graf_idade.png")
-    img_graf_sexo = os.path.join(pasta_temp, f"{item['id']}_graf_sexo.png")
-
-    salvar_grafico_barras(eixo_x_idade, eixo_y_idade, "Demandas NIP por Faixa Etaria", img_graf_idade, cor="#1E4682")
-    salvar_grafico_barras(eixo_x_sexo, eixo_y_sexo, "Demandas NIP por Sexo", img_graf_sexo, cor="#2E75B6")
-
-    # periodo_desc = "Todos os anos (2023-2026)" if usar_padrao else ", ".join(f"{a}: {'/'.join(plano_datas[a])}" for a in anos_alvo)
-    periodo_lido = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
-    
     return {
         "formato": "estatisticas_nip",
-        "titulo": item["titulo_pdf"],
-        "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
+        "titulo": item.get("titulo_pdf", "PDA da NIP - Perfil Demografico, Contratacao e Classificacao"),
+        "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_txt} | Demandas Unicas (NR_DEMANDA): {total_demandas:,}".replace(",", "."),
         "conteudo": {
             "total_demandas": total_demandas,
-            "tabela_idade": {"colunas": ["Faixa Etaria", "Qtd. Demandas", "%"], "linhas": linhas_idade},
-            "tabela_sexo": {"colunas": ["Sexo", "Qtd. Demandas", "%"], "linhas": linhas_sexo},
-            "graf_idade": img_graf_idade,
-            "graf_sexo": img_graf_sexo
+            "tabela_idade": res_idade["tabela"], "grafico_idade": res_idade["grafico"], "lider_idade": res_idade["lider"],
+            "tabela_sexo": res_sexo["tabela"], "grafico_sexo": res_sexo["grafico"], "lider_sexo": res_sexo["lider"],
+            "tabela_plano": res_plano["tabela"], "grafico_plano": res_plano["grafico"], "lider_plano": res_plano["lider"],
+            "tabela_classif": res_classif["tabela"], "grafico_classif": res_classif["grafico"], "lider_classif": res_classif["lider"],
         }
     }
 
@@ -1117,6 +1198,110 @@ def desenhar_cabecalho_pagina(pdf, titulo, subtitulo):
     pdf.line(10, 22, 287, 22)
     pdf.ln(3)
     pdf.set_text_color(0, 0, 0)
+
+def desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, pagina_tag):
+    """Cabeçalho institucional verde ANS no padrão de boletim informativo."""
+    pdf.set_fill_color(0, 107, 56)
+    pdf.rect(10, 8, 277, 15, "F")
+
+    pdf.set_xy(14, 10)
+    pdf.set_font("Arial", "B", 11.5)
+    pdf.set_text_color(255, 255, 255)
+    pdf.cell(225, 6, limpar_texto_pdf(titulo))
+
+    pdf.set_font("Arial", "B", 8.5)
+    pdf.set_text_color(218, 240, 227)
+    pdf.cell(44, 6, limpar_texto_pdf(pagina_tag), align="R", ln=True)
+
+    pdf.set_xy(14, 16.5)
+    pdf.set_font("Arial", "", 8.2)
+    pdf.set_text_color(230, 244, 236)
+    pdf.cell(269, 5, limpar_texto_pdf(subtitulo), ln=True)
+
+def desenhar_kpi_strip_ans(pdf, y_top, kpis):
+    """Desenha faixa horizontal com 4 cartões de indicadores verde ANS."""
+    largura, gap, x_cur = 67.0, 3.0, 10.0
+    for rotulo, valor in kpis:
+        pdf.set_fill_color(238, 246, 241)
+        pdf.set_draw_color(182, 214, 196)
+        pdf.rect(x_cur, y_top, largura, 14, "DF")
+
+        pdf.set_fill_color(0, 107, 56)
+        pdf.rect(x_cur, y_top, largura, 1.4, "F")
+
+        pdf.set_xy(x_cur + 2, y_top + 2.2)
+        pdf.set_font("Arial", "B", 6.8)
+        pdf.set_text_color(42, 92, 65)
+        pdf.cell(largura - 4, 3.8, limpar_texto_pdf(rotulo), align="C")
+
+        pdf.set_xy(x_cur + 2, y_top + 6.8)
+        pdf.set_font("Arial", "B", 9.0)
+        pdf.set_text_color(0, 107, 56)
+        pdf.cell(largura - 4, 5.2, limpar_texto_pdf(valor)[:26], align="C")
+
+        x_cur += largura + gap
+
+def desenhar_par_tabela_grafico_ans(pdf, y_inicio, altura_bloco, titulo_sec, tabela_dict, caminho_grafico):
+    """Desenha um bloco horizontal: Tabela zebrada verde ANS à esquerda e Gráfico à direita."""
+    pdf.set_fill_color(238, 246, 241)
+    pdf.rect(10, y_inicio, 277, 6.2, "F")
+    pdf.set_fill_color(0, 107, 56)
+    pdf.rect(10, y_inicio, 2.0, 6.2, "F")
+
+    pdf.set_xy(14, y_inicio + 0.6)
+    pdf.set_font("Arial", "B", 9.0)
+    pdf.set_text_color(0, 107, 56)
+    pdf.cell(270, 5, limpar_texto_pdf(titulo_sec))
+
+    y_conteudo = y_inicio + 7.8
+    altura_util = altura_bloco - 8.5
+
+    colunas = tabela_dict.get("colunas", ["Categoria", "Qtd", "%"])
+    linhas = tabela_dict.get("linhas", [])
+    larguras_col = [76.0, 24.0, 22.0]
+    n_rows = max(len(linhas) + 1, 2)
+    h_row = min(6.2, max(4.4, altura_util / n_rows))
+
+    pdf.set_fill_color(0, 107, 56)
+    pdf.set_draw_color(182, 214, 196)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Arial", "B", 7.6)
+    x_t = 10.0
+    for idx_c, (c_nome, w_c) in enumerate(zip(colunas, larguras_col)):
+        pdf.set_xy(x_t, y_conteudo)
+        pdf.cell(w_c, h_row, limpar_texto_pdf(c_nome), border=1, align="L" if idx_c == 0 else "R", fill=True)
+        x_t += w_c
+
+    y_r = y_conteudo + h_row
+    for r_idx, row in enumerate(linhas):
+        eh_total = (r_idx == len(linhas) - 1)
+        if eh_total:
+            pdf.set_fill_color(218, 238, 226)
+            pdf.set_font("Arial", "B", 7.6)
+            pdf.set_text_color(0, 82, 43)
+        else:
+            pdf.set_fill_color(246, 250, 247) if r_idx % 2 == 1 else pdf.set_fill_color(255, 255, 255)
+            pdf.set_font("Arial", "", 7.4)
+            pdf.set_text_color(35, 45, 40)
+
+        x_t = 10.0
+        for idx_c, (val_c, w_c) in enumerate(zip(row, larguras_col)):
+            pdf.set_xy(x_t, y_r)
+            txt_c = limpar_texto_pdf(str(val_c))
+            if idx_c == 0 and len(txt_c) > 40:
+                txt_c = txt_c[:38] + "..."
+            pdf.cell(w_c, h_row, txt_c, border=1, align="L" if idx_c == 0 else "R", fill=True)
+            x_t += w_c
+        y_r += h_row
+
+    if caminho_grafico and os.path.exists(caminho_grafico):
+        from PIL import Image
+        with Image.open(caminho_grafico) as im:
+            w_px, h_px = im.size
+        escala = min(151.0 / w_px, altura_util / h_px)
+        w_mm = w_px * escala
+        x_g = 136.0 + (151.0 - w_mm) / 2.0
+        pdf.image(caminho_grafico, x=x_g, y=y_conteudo, w=w_mm)
 
 def renderizar_bloco_no_pdf(pdf, resultado_bloco):
     """
@@ -1204,63 +1389,70 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             pdf.ln()
 
      # --- 4. RENDERIZAÇÃO OPÇÃO A: 2 TABELAS À ESQUERDA + 2 GRÁFICOS À DIREITA ---
+    
     elif formato == "estatisticas_nip":
-        if conteudo.get("total_demandas", 0) == 0:
-            pdf.set_xy(10, 26)
+        total_dem = conteudo.get("total_demandas", 0)
+        total_fmt = f"{total_dem:,}".replace(",", ".")
+
+        # --- PÁGINA 1 DO PDA NIP: PERFIL DEMOGRÁFICO (FAIXA ETÁRIA + SEXO) ---
+        desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, "PDA NIP | Pagina 1 de 2 (Perfil Demografico)")
+        desenhar_kpi_strip_ans(
+            pdf,
+            y_top=25.5,
+            kpis=[
+                ("DEMANDAS UNICAS (NR_DEMANDA)", total_fmt),
+                ("FAIXA ETARIA PREDOMINANTE", conteudo.get("lider_idade", "N/D")),
+                ("SEXO PREDOMINANTE", conteudo.get("lider_sexo", "N/D")),
+                ("CONTRATACAO LIDER", conteudo.get("lider_plano", "N/D")),
+            ],
+        )
+
+        if total_dem == 0:
+            pdf.set_xy(10, 48)
             pdf.set_font("Arial", "I", 10)
-            pdf.cell(0, 8, "Nenhuma demanda NIP encontrada no CSV para a operadora e periodo selecionados.", ln=True)
+            pdf.set_text_color(80, 90, 85)
+            pdf.cell(277, 10, "Nenhuma demanda NIP encontrada na base de Dados Abertos para o filtro selecionado.")
             return
 
-        def desenhar_mini_tabela_com_total(x_ini, y_ini, largura_tab, titulo_sec, dados_tab):
-            cols = dados_tab["colunas"]
-            lins = dados_tab["linhas"]
-            # Proporção das colunas: 46% categoria, 32% quantidade, 22% percentual
-            larguras_cols = [largura_tab * 0.46, largura_tab * 0.32, largura_tab * 0.22]
-            h_row = 5.8
+        desenhar_par_tabela_grafico_ans(
+            pdf, y_inicio=42.5, altura_bloco=76.0,
+            titulo_sec="1. Distribuicao por Faixa Etaria (0-17 a 80+)",
+            tabela_dict=conteudo.get("tabela_idade", {}),
+            caminho_grafico=conteudo.get("grafico_idade"),
+        )
+        desenhar_par_tabela_grafico_ans(
+            pdf, y_inicio=122.0, altura_bloco=76.0,
+            titulo_sec="2. Distribuicao por Sexo do Beneficiario",
+            tabela_dict=conteudo.get("tabela_sexo", {}),
+            caminho_grafico=conteudo.get("grafico_sexo"),
+        )
 
-            pdf.set_xy(x_ini, y_ini)
-            pdf.set_font("Arial", "B", 9.5)
-            pdf.set_text_color(20, 40, 80)
-            pdf.cell(largura_tab, 5.5, limpar_texto_pdf(titulo_sec), ln=True)
+        # --- PÁGINA 2 DO PDA NIP: CONTRATAÇÃO E CLASSIFICAÇÃO REGULATÓRIA ---
+        pdf.add_page()
+        desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, "PDA NIP | Pagina 2 de 2 (Contratacao e Classificacao)")
+        desenhar_kpi_strip_ans(
+            pdf,
+            y_top=25.5,
+            kpis=[
+                ("DEMANDAS UNICAS (NR_DEMANDA)", total_fmt),
+                ("TIPO DE PLANO LIDER", conteudo.get("lider_plano", "N/D")),
+                ("CLASSIFICACAO NIP LIDER", conteudo.get("lider_classif", "N/D")),
+                ("FAIXA ETARIA LIDER", conteudo.get("lider_idade", "N/D")),
+            ],
+        )
 
-            # Cabeçalho
-            pdf.set_x(x_ini)
-            pdf.set_fill_color(30, 70, 130)
-            pdf.set_text_color(255, 255, 255)
-            pdf.set_font("Arial", "B", 8)
-            for c, w_c in zip(cols, larguras_cols):
-                pdf.cell(w_c, h_row + 0.8, limpar_texto_pdf(c), border=1, align="C", fill=True)
-            pdf.ln()
-
-            # Linhas (a última linha é o 'Total' e recebe destaque em negrito e fundo azul claro)
-            for idx_r, row in enumerate(lins):
-                eh_linha_total = (idx_r == len(lins) - 1)
-                pdf.set_x(x_ini)
-
-                if eh_linha_total:
-                    pdf.set_fill_color(220, 230, 245)
-                    pdf.set_font("Arial", "B", 8.5)
-                    pdf.set_text_color(15, 35, 70)
-                    fill_row = True
-                else:
-                    fill_row = (idx_r % 2 == 1)
-                    if fill_row:
-                        pdf.set_fill_color(245, 247, 252)
-                    pdf.set_font("Arial", "", 8)
-                    pdf.set_text_color(0, 0, 0)
-
-                for val, w_c in zip(row, larguras_cols):
-                    pdf.cell(w_c, h_row, limpar_texto_pdf(val), border=1, align="C", fill=fill_row)
-                pdf.ln()
-
-        # METADE ESQUERDA (x=10, largura=122mm): Tabela Faixa Etária em cima + Tabela Sexo embaixo
-        desenhar_mini_tabela_com_total(10, 25, 122, "1. Distribuicao por Faixa Etaria (10 em 10 anos)", conteudo["tabela_idade"])
-        y_apos_idade = pdf.get_y() + 6
-        desenhar_mini_tabela_com_total(10, y_apos_idade, 122, "2. Distribuicao por Sexo do Beneficiario", conteudo["tabela_sexo"])
-
-        # METADE DIREITA (x=138, largura=149mm): Gráfico Faixa Etária em cima + Gráfico Sexo embaixo
-        pdf.image(conteudo["graf_idade"], x=138, y=25, w=149)
-        pdf.image(conteudo["graf_sexo"], x=138, y=113, w=149)
+        desenhar_par_tabela_grafico_ans(
+            pdf, y_inicio=42.5, altura_bloco=76.0,
+            titulo_sec="3. Distribuicao por Tipo de Plano Contratado",
+            tabela_dict=conteudo.get("tabela_plano", {}),
+            caminho_grafico=conteudo.get("grafico_plano"),
+        )
+        desenhar_par_tabela_grafico_ans(
+            pdf, y_inicio=122.0, altura_bloco=76.0,
+            titulo_sec="4. Distribuicao por Classificacao NIP",
+            tabela_dict=conteudo.get("tabela_classif", {}),
+            caminho_grafico=conteudo.get("grafico_classif"),
+        )
 
 # ==============================================================================
 # BLOCO 8: RELATÓRIO EXECUTIVO EM TABELA VERDE ANS (1 LINHA POR PÁGINA/BLOCO)
