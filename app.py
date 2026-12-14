@@ -684,6 +684,8 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
                     # Clica no canto superior direito onde fica o cabeçalho "%" (abaixo do título da matriz)
                     page.mouse.click(box_v["x"] + box_v["width"] - 24, box_v["y"] + 46)
             page.wait_for_timeout(2500)
+            page.mouse.move(10, 10)
+            page.wait_for_timeout(400)
 
             # Tira o print recortado exclusivamente dessa matriz
             visual_tabela.screenshot(path=caminho_extra)
@@ -1093,7 +1095,13 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
 
     # --- 1. RENDERIZAÇÃO DE IMAGEM (POWER BI OU PRINT DE SITE) ---
     if formato == "imagem":
-        pdf.image(conteudo, x=10, y=24, w=277)
+        from PIL import Image
+        with Image.open(conteudo) as im:
+            w_px, h_px = im.size
+        escala = min(277.0 / w_px, 175.0 / h_px)
+        w_mm = w_px * escala
+        x_centralizado = 10.0 + (277.0 - w_mm) / 2.0
+        pdf.image(conteudo, x=x_centralizado, y=24, w=w_mm)
 
     # --- 2. RENDERIZAÇÃO DE TEXTO EXTRAÍDO DE PDF PÚBLICO ---
     elif formato == "texto":
