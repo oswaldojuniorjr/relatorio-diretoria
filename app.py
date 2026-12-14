@@ -2360,8 +2360,10 @@ if st.button("Gerar Relatório", type="primary"):
         plano_datas = gerar_plano_datas(mes_ini, ano_ini, mes_fim, ano_fim)
 
         try:
-            # Usa st.status nativo do Streamlit: evita placeholders .empty() que imprimem "None"
+            # Agrupa status e barra de progresso dentro de st.status (evita "None" na tela)
             with st.status("Iniciando geração do relatório...", expanded=True) as status_box:
+                barra_progresso = st.progress(0)
+
                 with tempfile.TemporaryDirectory() as pasta_temp:
                     resultados_finais = []
                     total_etapas = len(itens_selecionados)
@@ -2412,6 +2414,9 @@ if st.button("Gerar Relatório", type="primary"):
                                 resultados_finais.extend([r for r in res if isinstance(r, dict)])
                             elif isinstance(res, dict):
                                 resultados_finais.append(res)
+
+                            # Atualiza a barra de progresso a cada bloco concluído
+                            barra_progresso.progress((idx + 1) / total_etapas)
                     finally:
                         if browser:
                             browser.close()
