@@ -627,52 +627,49 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
     caminho_extra = os.path.join(pasta_temp, f"{item['id']}_{cap_cfg.get('id_sufixo', 'extra')}.png")
 
     if acao == "tabela_tema_subtema_pag6":
-        # 1. Usa o último slicer visível ("Período desejado") como âncora real da barra azul
         slicers = page.locator("div.slicer-container:visible")
-        pontos_clique = []
+        px, py = 1138, 178
 
         if slicers.count() > 0:
             ultimo_slicer = slicers.nth(slicers.count() - 1)
             box_s = ultimo_slicer.bounding_box()
             if box_s:
-                # O botão de tabela fica imediatamente à direita do último slicer, na mesma faixa vertical
-                x_base = box_s["x"] + box_s["width"] + 28
-                y_base = box_s["y"] + (box_s["height"] * 0.62)
-                pontos_clique.extend([
-                    (x_base, y_base),
-                    (x_base + 12, y_base),
-                    (x_base - 10, y_base),
-                    (x_base, y_base + 8),
-                ])
+                px = box_s["x"] + box_s["width"] + 28
+                py = box_s["y"] + (box_s["height"] * 0.62)
 
-        trocou = False
-        for px, py in pontos_clique:
-            page.mouse.move(px, py)
-            page.wait_for_timeout(250)
+        def mudou_para_tabela():
+            return page.locator(
+                "div.visualContainer:visible",
+                has_text=re.compile(r"Qtd e % de demandas NIP por tema e subtema", re.I)
+            ).first.is_visible()
+
+        # Dispara sequência completa de ativação de Bookmark no Power BI na coordenada exata (px, py)
+        page.mouse.move(px, py)
+        page.wait_for_timeout(300)
+
+        # Tentativa 1: Clique simples + pausa
+        page.mouse.click(px, py)
+        page.wait_for_timeout(2200)
+
+        # Tentativa 2: Ctrl + Clique (padrão de ativação de botões/marcadores no Power BI)
+        if not mudou_para_tabela():
+            page.keyboard.down("Control")
             page.mouse.click(px, py)
-            page.wait_for_timeout(2000)
+            page.keyboard.up("Control")
+            page.wait_for_timeout(2200)
 
-            if page.locator("div.visualContainer:visible", has_text=re.compile(r"Qtd e % de demandas NIP por tema e subtema", re.I)).first.is_visible():
-                trocou = True
-                break
-
-        # Diagnóstico visual: se não trocou, marca com pontos vermelhos onde o mouse clicou para vermos no print
-        if not trocou and pontos_clique:
-            page.evaluate("""(pts) => {
-                for (const [x, y] of pts) {
-                    const d = document.createElement('div');
-                    d.style.cssText = `position:fixed;left:${x-5}px;top:${y-5}px;width:10px;height:10px;background:red;border:2px solid yellow;border-radius:50%;z-index:999999;`;
-                    document.body.appendChild(d);
+        # Tentativa 3: Disparo direto de PointerEvent + MouseEvent no elemento exato sob (px, py)
+        if not mudou_para_tabela():
+            page.evaluate("""([x, y]) => {
+                const el = document.elementFromPoint(x, y);
+                if (!el) return;
+                for (const tipo of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+                    el.dispatchEvent(new MouseEvent(tipo, {
+                        bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 0
+                    }));
                 }
-            }""", pontos_clique)
-            page.screenshot(path=caminho_extra, full_page=True)
-            return {
-                "formato": "imagem",
-                "titulo": cap_cfg.get("titulo_pdf", item["titulo_pdf"]),
-                "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
-                "conteudo": caminho_extra,
-                "resumo_tela": []
-            }
+            }""", [px, py])
+            page.wait_for_timeout(2500)
 
         # 2. Localiza a matriz "Qtd e % de demandas NIP por tema e subtema" e ordena pela coluna "%"
         visual_tabela = page.locator(
@@ -680,19 +677,22 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
             has_text=re.compile(r"Qtd e % de demandas NIP por tema e subtema", re.I)
         ).first
 
-        cab_pct = visual_tabela.locator(
-            "div.columnHeaders [role='columnheader'], div.pivotTableCellWrap",
-            has_text=re.compile(r"^\s*%\s*$")
-        ).first
-        if cab_pct.is_visible():
-            cab_pct.click()
-        else:
-            box_v = visual_tabela.bounding_box()
-            if box_v:
-                page.mouse.click(box_v["x"] + box_v["width"] - 26, box_v["y"] + 36)
-        page.wait_for_timeout(2500)
+        if visual_tabela.is_visible():
+            cab_pct = visual_tabela.locator(
+                "div.columnHeaders [role='columnheader'], div.pivotTableCellWrap",
+                has_text=re.compile(r"^\s*%\s*$")
+            ).first
+            if cab_pct.is_visible():
+                cab_pct.click()
+            else:
+                box_v = visual_tabela.bounding_box()
+                if box_v:
+                    page.mouse.click(box_v["x"] + box_v["width"] - 26, box_v["y"] + 36)
+            page.wait_for_timeout(2500)
 
-        visual_tabela.screenshot(path=caminho_extra)
+            visual_tabela.screenshot(path=caminho_extra)
+        else:
+            page.screenshot(path=caminho_extra, full_page=True)
 
     else:
         page.screenshot(path=caminho_extra, full_page=True)
