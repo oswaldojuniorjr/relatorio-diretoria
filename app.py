@@ -1653,12 +1653,13 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
             pdf.image(caminho_graf, x=x_g, y=y_tab, w=w_mm)
 
 # ==============================================================================
-# BLOCO 6: RENDERIZADOR UNIVERSAL DE PDF (IMAGENS, TEXTOS E TABELAS)
+# BLOCO 6: RENDERIZADOR UNIVERSAL DE PDF (IMAGENS, TEXTOS, TABELAS E BOLETINS)
 # ==============================================================================
 
 def limpar_texto_pdf(texto):
     """Converte caracteres para latin-1 evitando falhas de codificação na fonte Arial do FPDF."""
     return str(texto).encode("latin-1", "ignore").decode("latin-1")
+
 
 def desenhar_cabecalho_pagina(pdf, titulo, subtitulo):
     """Desenha o cabeçalho padrão no topo de cada nova página A4 Paisagem."""
@@ -1675,6 +1676,7 @@ def desenhar_cabecalho_pagina(pdf, titulo, subtitulo):
     pdf.line(10, 22, 287, 22)
     pdf.ln(3)
     pdf.set_text_color(0, 0, 0)
+
 
 def desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, pagina_tag):
     """Cabeçalho institucional verde ANS no padrão de boletim informativo."""
@@ -1695,6 +1697,7 @@ def desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, pagina_tag):
     pdf.set_font("Arial", "", 8.2)
     pdf.set_text_color(230, 244, 236)
     pdf.cell(269, 5, limpar_texto_pdf(subtitulo), ln=True)
+
 
 def desenhar_kpi_strip_ans(pdf, y_top, kpis):
     """Desenha faixa horizontal com 4 cartões de indicadores verde ANS."""
@@ -1720,6 +1723,7 @@ def desenhar_kpi_strip_ans(pdf, y_top, kpis):
         pdf.cell(largura - 3, 5.2, val_limpo, align="C")
 
         x_cur += largura + gap
+
 
 def desenhar_par_tabela_grafico_ans(pdf, y_inicio, altura_bloco, titulo_sec, tabela_dict, caminho_grafico):
     """Desenha um bloco horizontal: Tabela zebrada verde ANS à esquerda e Gráfico à direita."""
@@ -1786,15 +1790,16 @@ def desenhar_par_tabela_grafico_ans(pdf, y_inicio, altura_bloco, titulo_sec, tab
         x_g = 136.0 + (151.0 - w_mm) / 2.0
         pdf.image(caminho_grafico, x=x_g, y=y_conteudo, w=w_mm)
 
+
 def renderizar_bloco_no_pdf(pdf, resultado_bloco):
     """
     Recebe o dicionário padronizado de qualquer motor e desenha no PDF
-    conforme o formato: 'imagem', 'texto', 'tabela' ou 'estatisticas_nip'.
+    conforme o formato: 'imagem', 'texto', 'tabela', 'estatisticas_nip' ou 'contabil_diops'.
     """
     # Proteção contra blocos vazios/None
     if not isinstance(resultado_bloco, dict):
         return
-        
+
     formato = resultado_bloco["formato"]
     titulo = resultado_bloco["titulo"]
     subtitulo = resultado_bloco["subtitulo"]
@@ -1935,6 +1940,100 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             tabela_dict=conteudo.get("tabela_classif", {}),
             caminho_grafico=conteudo.get("grafico_classif"),
         )
+
+    # --- 5. RENDERIZAÇÃO DE DEMONSTRAÇÕES CONTÁBEIS DIOPS (BOLETIM VERDE ANS) ---
+    elif formato == "contabil_diops":
+        desenhar_cabecalho_boletim_ans(
+            pdf,
+            titulo,
+            subtitulo,
+            f"DIOPS | {conteudo.get('periodo_1', '')} vs {conteudo.get('periodo_2', '')}",
+        )
+        desenhar_kpi_strip_ans(pdf, y_top=25.5, kpis=conteudo.get("kpis", []))
+
+        if not conteudo.get("tem_dados"):
+            pdf.set_xy(10, 48)
+            pdf.set_font("Arial", "I", 10)
+            pdf.set_text_color(80, 90, 85)
+            pdf.cell(277, 10, "Nenhum registro contabil encontrado para o REG_ANS informado nos arquivos DIOPS.")
+            return
+
+        # Faixa de título da seção
+        y_sec = 43.0
+        pdf.set_fill_color(238, 246, 241)
+        pdf.rect(10, y_sec, 277, 6.5, "F")
+        pdf.set_fill_color(0, 107, 56)
+        pdf.rect(10, y_sec, 2.0, 6.5, "F")
+
+        pdf.set_xy(14, y_sec + 0.7)
+        pdf.set_font("Arial", "B", 9.2)
+        pdf.set_text_color(0, 107, 56)
+        pdf.cell(270, 5, "Composicao Contabil por Rubrica (VL_SALDO_FINAL) e Participacao sobre Contraprestacao")
+
+        # Tabela comparativa à esquerda (largura total = 152 mm -> 44 + 16 + 30 + 30 + 16 + 16)
+        y_tab = y_sec + 8.5
+        colunas = conteudo.get("colunas", [])
+        linhas = conteudo.get("linhas", [])
+        larguras_col = [44.0, 16.0, 30.0, 30.0, 16.0, 16.0]
+        h_row = 7.5
+
+        pdf.set_fill_color(0, 107, 56)
+        pdf.set_draw_color(182, 214, 196)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("Arial", "B", 7.3)
+
+        x_t = 10.0
+        for idx_c, (c_nome, w_c) in enumerate(zip(colunas, larguras_col)):
+            pdf.set_xy(x_t, y_tab)
+            alinhamento = "L" if idx_c == 0 else ("C" if idx_c == 1 else "R")
+            pdf.cell(w_c, h_row, limpar_texto_pdf(c_nome), border=1, align=alinhamento, fill=True)
+            x_t += w_c
+
+        y_r = y_tab + h_row
+        for r_idx, row in enumerate(linhas):
+            # Destaca a primeira linha (Contraprestação) em verde suave
+            if r_idx == 0:
+                pdf.set_fill_color(218, 238, 226)
+                pdf.set_font("Arial", "B", 7.3)
+                pdf.set_text_color(0, 82, 43)
+            else:
+                if r_idx % 2 == 1:
+                    pdf.set_fill_color(246, 250, 247)
+                else:
+                    pdf.set_fill_color(255, 255, 255)
+                pdf.set_font("Arial", "", 7.2)
+                pdf.set_text_color(35, 45, 40)
+
+            x_t = 10.0
+            for idx_c, (val_c, w_c) in enumerate(zip(row, larguras_col)):
+                pdf.set_xy(x_t, y_r)
+                alinhamento = "L" if idx_c == 0 else ("C" if idx_c == 1 else "R")
+                pdf.cell(w_c, h_row, limpar_texto_pdf(val_c), border=1, align=alinhamento, fill=True)
+                x_t += w_c
+            y_r += h_row
+
+        # Nota metodológica discreta abaixo da tabela
+        pdf.set_xy(10, y_r + 2.5)
+        pdf.set_font("Arial", "I", 7.2)
+        pdf.set_text_color(90, 105, 97)
+        pdf.multi_cell(
+            152,
+            3.8,
+            "Nota: Valores acumulados extraidos da variavel VL_SALDO_FINAL (DIOPS/ANS). "
+            "Percentuais calculados sobre o total da Contraprestacao (contas 31 + 321).",
+        )
+
+        # Gráfico comparativo à direita (x = 165 mm até 287 mm -> 122 mm de largura)
+        caminho_graf = conteudo.get("grafico")
+        if caminho_graf and os.path.exists(caminho_graf):
+            from PIL import Image
+            with Image.open(caminho_graf) as im:
+                w_px, h_px = im.size
+            escala = min(122.0 / w_px, 145.0 / h_px)
+            w_mm = w_px * escala
+            x_g = 165.0 + (122.0 - w_mm) / 2.0
+            pdf.image(caminho_graf, x=x_g, y=y_tab, w=w_mm)
+
 
 # ==============================================================================
 # BLOCO 8: RELATÓRIO EXECUTIVO EM TABELA VERDE ANS (1 LINHA POR PÁGINA/BLOCO)
