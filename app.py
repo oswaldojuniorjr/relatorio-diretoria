@@ -2340,7 +2340,6 @@ def gerar_pdf_executivo_diretoria(resultados_finais, termo_op, periodo_str):
     saida_exec = pdf_exec.output()
     return bytes(saida_exec) if isinstance(saida_exec, (bytes, bytearray)) else saida_exec.encode("latin-1")
 
-
 # ==============================================================================
 # BLOCO 7: ORQUESTRADOR PRINCIPAL E GERAÇÃO DO PDF FINAL
 # ==============================================================================
@@ -2351,6 +2350,120 @@ modo_saida = st.radio(
     horizontal=True,
 )
 
+def _executar_orquestracao_bloco7(termo, itens_selecionados, plano_datas, usar_periodo_padrao, modo_saida, mes_ini, ano_ini, mes_fim, ano_fim, barra_progresso):
+    """
+    Executa a coleta dos motores e a geração dos PDFs dentro de uma função dedicada.
+    Isolar o bloco 'with tempfile.TemporaryDirectory()' dentro de uma função impede
+    que o recurso 'magic commands' do Streamlit imprima 'None' na tela.
+    """
+    with tempfile.TemporaryDirectory() as pasta_temp:
+        total_etapas = len(itens_selecionados)
+        precisa_navegador = any(
+            it["tipo"] in ("powerbi", "site_print") for it in itens_selecionados
+        )
+
+        # Agrupa itens do mesmo painel Power BI por URL durante a captura (evita recarregar),
+        # preservando a ordem original do catálogo na montagem do PDF final
+        ordem_execucao = sorted(
+            enumerate(itens_selecionados),
+            key=lambda par: (
+                0 if par[1]["tipo"] == "powerbi" else 1,
+                par[1].get("config", {}).get("url", "") if par[1]["tipo"] == "powerbi" else "",
+                par[0],
+            ),
+        )
+        resultados_por_indice = {}
+
+        playwright_ctx = sync_playwright().start() if precisa_navegador else None
+        browser = None
+        page = None
+
+        try:
+            if precisa_navegador:
+                barra_progresso.progress(0.02, text="Abrindo navegador headless para painéis...")
+                browser = playwright_ctx.chromium.launch(headless=True)
+                context = browser.new_context(viewport={"width": 1366, "height": 768}, locale="pt-BR")
+                page = context.new_page()
+
+            estado_nav = {"url_atual": None, "pagina_atual": 1}
+
+            for passo, (idx_original, item) in enumerate(ordem_execucao):
+                # Reserva até 85% da barra para o processamento de todos os motores
+                pct_inicio = round((passo / total_etapas) * 0.85, 2)
+                barra_progresso.progress(
+                    pct_inicio,
+                    text=f"Processando ({passo + 1}/{total_etapas}): {item['nome_menu']}...",
+                )
+                tipo = item["tipo"]
+
+                if tipo == "powerbi":
+                    res = executar_motor_powerbi(
+                        page, item, termo, plano_datas, usar_periodo_padrao, pasta_temp, estado_nav
+                    )
+                elif tipo == "site_print":
+                    res = executar_motor_site(page, item, termo, pasta_temp, estado_nav)
+                elif tipo == "pdf_texto":
+                    res = executar_motor_pdf_texto(item, termo)
+                elif tipo == "tabela_dados":
+                    res = executar_motor_tabela_dados(item, termo)
+                elif tipo == "pdf_tabela":
+                    res = executar_motor_pdf_tabela(item)
+                elif tipo == "csv_estatisticas_nip":
+                    res = executar_motor_csv_nip(item, termo, plano_datas, usar_periodo_padrao, pasta_temp)
+                elif tipo == "zip_contabil_ans":
+                    res = executar_motor_zip_contabil(item, termo, pasta_temp)
+                else:
+                    raise ValueError(f"Tipo de bloco desconhecido no catálogo: {tipo}")
+
+                # Normaliza o retorno do motor em lista de dicionários válidos
+                if isinstance(res, list):
+                    resultados_por_indice[idx_original] = [r for r in res if isinstance(r, dict)]
+                elif isinstance(res, dict):
+                    resultados_por_indice[idx_original] = [res]
+                else:
+                    resultados_por_indice[idx_original] = []
+
+                pct_fim = round(((passo + 1) / total_etapas) * 0.85, 2)
+                barra_progresso.progress(
+                    pct_fim,
+                    text=f"Concluído ({passo + 1}/{total_etapas}): {item['nome_menu']}",
+                )
+        finally:
+            if browser:
+                browser.close()
+            if playwright_ctx:
+                playwright_ctx.stop()
+
+        # Reconstrói a lista na ordem exata selecionada pelo usuário
+        resultados_finais = []
+        for idx_original in range(total_etapas):
+            resultados_finais.extend(resultados_por_indice.get(idx_original, []))
+
+        # Etapa 2 (85% -> 95%): Montagem do Relatório Consolidado Completo
+        pdf_bytes = None
+        if modo_saida in ("Gerar os dois", "Só Relatório Completo"):
+            barra_progresso.progress(0.88, text="Montando o Relatório Consolidado PDF...")
+            pdf = FPDF(orientation="L", unit="mm", format="A4")
+            pdf.set_auto_page_break(auto=True, margin=15)
+            for bloco_res in resultados_finais:
+                renderizar_bloco_no_pdf(pdf, bloco_res)
+            saida_pdf = pdf.output()
+            pdf_bytes = (
+                bytes(saida_pdf)
+                if isinstance(saida_pdf, (bytes, bytearray))
+                else saida_pdf.encode("latin-1")
+            )
+
+        # Etapa 3 (95% -> 100%): Montagem do Relatório Executivo para Diretoria
+        pdf_exec_bytes = None
+        if modo_saida in ("Gerar os dois", "Só Relatório Executivo"):
+            barra_progresso.progress(0.95, text="Gerando Relatório Executivo para Diretoria...")
+            periodo_exec = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
+            pdf_exec_bytes = gerar_pdf_executivo_diretoria(resultados_finais, termo, periodo_exec)
+
+        return pdf_bytes, pdf_exec_bytes
+
+
 if st.button("Gerar Relatório", type="primary"):
     if not registro.strip():
         st.warning("Por favor, digite o registro ANS ou nome da operadora.")
@@ -2360,120 +2473,28 @@ if st.button("Gerar Relatório", type="primary"):
         termo = registro.strip()
         plano_datas = gerar_plano_datas(mes_ini, ano_ini, mes_fim, ano_fim)
 
-        # Barra de progresso nativa com texto dinâmico integrado (evita placeholders .empty())
+        # Barra de progresso com texto integrado (sem st.empty para não gerar 'None' residual)
         barra_progresso = st.progress(0, text="Iniciando geração do relatório...")
 
         try:
-            with tempfile.TemporaryDirectory() as pasta_temp:
-                total_etapas = len(itens_selecionados)
-                precisa_navegador = any(
-                    it["tipo"] in ("powerbi", "site_print") for it in itens_selecionados
-                )
+            pdf_bytes, pdf_exec_bytes = _executar_orquestracao_bloco7(
+                termo=termo,
+                itens_selecionados=itens_selecionados,
+                plano_datas=plano_datas,
+                usar_periodo_padrao=usar_periodo_padrao,
+                modo_saida=modo_saida,
+                mes_ini=mes_ini,
+                ano_ini=ano_ini,
+                mes_fim=mes_fim,
+                ano_fim=ano_fim,
+                barra_progresso=barra_progresso,
+            )
 
-                # Otimização de navegação: agrupa itens do mesmo painel Power BI por URL durante a
-                # execução (evita recarregar a página), preservando a ordem original no PDF final
-                ordem_execucao = sorted(
-                    enumerate(itens_selecionados),
-                    key=lambda par: (
-                        0 if par[1]["tipo"] == "powerbi" else 1,
-                        par[1].get("config", {}).get("url", "") if par[1]["tipo"] == "powerbi" else "",
-                        par[0],
-                    ),
-                )
-                resultados_por_indice = {}
-
-                playwright_ctx = sync_playwright().start() if precisa_navegador else None
-                browser = None
-                page = None
-
-                try:
-                    if precisa_navegador:
-                        barra_progresso.progress(0.02, text="Abrindo navegador headless para painéis...")
-                        browser = playwright_ctx.chromium.launch(headless=True)
-                        context = browser.new_context(viewport={"width": 1366, "height": 768}, locale="pt-BR")
-                        page = context.new_page()
-
-                    estado_nav = {"url_atual": None, "pagina_atual": 1}
-
-                    for passo, (idx_original, item) in enumerate(ordem_execucao):
-                        # Reserva até 85% da barra para a coleta de todos os motores
-                        pct_inicio = round((passo / total_etapas) * 0.85, 2)
-                        barra_progresso.progress(
-                            pct_inicio,
-                            text=f"Processando ({passo + 1}/{total_etapas}): {item['nome_menu']}...",
-                        )
-                        tipo = item["tipo"]
-
-                        if tipo == "powerbi":
-                            res = executar_motor_powerbi(
-                                page, item, termo, plano_datas, usar_periodo_padrao, pasta_temp, estado_nav
-                            )
-                        elif tipo == "site_print":
-                            res = executar_motor_site(page, item, termo, pasta_temp, estado_nav)
-                        elif tipo == "pdf_texto":
-                            res = executar_motor_pdf_texto(item, termo)
-                        elif tipo == "tabela_dados":
-                            res = executar_motor_tabela_dados(item, termo)
-                        elif tipo == "pdf_tabela":
-                            res = executar_motor_pdf_tabela(item)
-                        elif tipo == "csv_estatisticas_nip":
-                            res = executar_motor_csv_nip(item, termo, plano_datas, usar_periodo_padrao, pasta_temp)
-                        elif tipo == "zip_contabil_ans":
-                            res = executar_motor_zip_contabil(item, termo, pasta_temp)
-                        else:
-                            raise ValueError(f"Tipo de bloco desconhecido no catálogo: {tipo}")
-
-                        # Normaliza o retorno do motor em lista de dicionários válidos
-                        if isinstance(res, list):
-                            resultados_por_indice[idx_original] = [r for r in res if isinstance(r, dict)]
-                        elif isinstance(res, dict):
-                            resultados_por_indice[idx_original] = [res]
-                        else:
-                            resultados_por_indice[idx_original] = []
-
-                        pct_fim = round(((passo + 1) / total_etapas) * 0.85, 2)
-                        barra_progresso.progress(
-                            pct_fim,
-                            text=f"Concluído ({passo + 1}/{total_etapas}): {item['nome_menu']}",
-                        )
-                finally:
-                    if browser:
-                        browser.close()
-                    if playwright_ctx:
-                        playwright_ctx.stop()
-
-                # Reconstrói a lista na ordem exata do CATALOGO_RELATORIO selecionada pelo usuário
-                resultados_finais = []
-                for idx_original in range(total_etapas):
-                    resultados_finais.extend(resultados_por_indice.get(idx_original, []))
-
-                # Etapa 2 (85% -> 95%): Montagem do Relatório Consolidado Completo
-                pdf_bytes = None
-                if modo_saida in ("Gerar os dois", "Só Relatório Completo"):
-                    barra_progresso.progress(0.88, text="Montando o Relatório Consolidado PDF...")
-                    pdf = FPDF(orientation="L", unit="mm", format="A4")
-                    pdf.set_auto_page_break(auto=True, margin=15)
-                    for bloco_res in resultados_finais:
-                        renderizar_bloco_no_pdf(pdf, bloco_res)
-                    saida_pdf = pdf.output()
-                    pdf_bytes = (
-                        bytes(saida_pdf)
-                        if isinstance(saida_pdf, (bytes, bytearray))
-                        else saida_pdf.encode("latin-1")
-                    )
-
-                # Etapa 3 (95% -> 100%): Montagem do Relatório Executivo para Diretoria
-                pdf_exec_bytes = None
-                if modo_saida in ("Gerar os dois", "Só Relatório Executivo"):
-                    barra_progresso.progress(0.95, text="Gerando Relatório Executivo para Diretoria...")
-                    periodo_exec = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
-                    pdf_exec_bytes = gerar_pdf_executivo_diretoria(resultados_finais, termo, periodo_exec)
-
-                st.session_state["relatorios_prontos"] = {
-                    "termo": termo.replace(" ", "_"),
-                    "pdf_completo": pdf_bytes,
-                    "pdf_executivo": pdf_exec_bytes,
-                }
+            st.session_state["relatorios_prontos"] = {
+                "termo": termo.replace(" ", "_"),
+                "pdf_completo": pdf_bytes,
+                "pdf_executivo": pdf_exec_bytes,
+            }
 
             barra_progresso.progress(1.0, text="100% concluído!")
             st.success("Relatório(s) pronto(s) para download!")
