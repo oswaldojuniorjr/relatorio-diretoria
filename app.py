@@ -708,7 +708,7 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
                 box_t = tabela_foco.bounding_box()
                 if box_t:
                     # Ajusta a largura exata das 3 colunas (Tema/Subtema + Qtd + %) sem pegar espaço vazio à direita
-                    largura_util = min(box_t["width"], 430)
+                    largura_util = min(box_t["width"], 450)
                     page.screenshot(
                         path=caminho_extra,
                         clip={
@@ -724,7 +724,7 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
                 # Fallback geométrico calibrado pela tela de Modo de Foco (1366x768)
                 page.screenshot(
                     path=caminho_extra,
-                    clip={"x": 45, "y": 158, "width": 415, "height": 545}
+                    clip={"x": 45, "y": 158, "width": 440, "height": 545}
                 )
         else:
             page.screenshot(path=caminho_extra, full_page=True)
