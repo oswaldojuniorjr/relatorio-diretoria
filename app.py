@@ -96,7 +96,7 @@ CATALOGO_RELATORIO = [
         }
     },
 
- # --- ITEM 3: NOVO! PAINEL 1 - PÁG. 6 ---
+     # --- ITEM 3: PAINEL 1 - PÁG. 6 (2 PRINTS: VISÃO GERAL + TABELA TEMA/SUBTEMA) ---
     {
         "id": "p1_pag6",
         "tipo": "powerbi",
@@ -109,11 +109,18 @@ CATALOGO_RELATORIO = [
             "regra_operadora": "padrao_busca_texto",
             "regra_periodo": "arvore_ano_mes",
             "params_periodo": {
-                "cliques_selecionar_tudo": 1,    # Apenas 1 clique na Pág. 6!
-                "ano_aberto_padrao": None,       # Todos os anos vêm recolhidos
-                "idx_dropdown_periodo": 4        # É o 5º dropdown da esquerda para a direita (índice 4)
+                "cliques_selecionar_tudo": 1,
+                "ano_aberto_padrao": None,
+                "idx_dropdown_periodo": 4
             },
-            "filtros_extras": []
+            "filtros_extras": [],
+            "capturas_extras": [
+                {
+                    "id_sufixo": "tema_subtema",
+                    "titulo_pdf": "Visao por Operadora - Qtd e % de Demandas NIP por Tema e Subtema",
+                    "acao": "tabela_tema_subtema_pag6"
+                }
+            ]
         }
     },
 
@@ -614,6 +621,60 @@ def capturar_texto_powerbi(page, limite_itens=16):
             break
     return limpos
 
+def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, pasta_temp):
+    """Executa interações pós-filtro e tira um print adicional (ex: recorte de tabela)."""
+    acao = cap_cfg.get("acao")
+    caminho_extra = os.path.join(pasta_temp, f"{item['id']}_{cap_cfg.get('id_sufixo', 'extra')}.png")
+
+    if acao == "tabela_tema_subtema_pag6":
+        # 1. Clica no ícone logo abaixo do texto "Visualize em tabela"
+        lbl_vis_tab = page.get_by_text(re.compile(r"Visualize em tabela", re.I)).locator("visible=true").first
+        box_lbl = lbl_vis_tab.bounding_box() if lbl_vis_tab.is_visible() else None
+        if box_lbl:
+            page.mouse.click(box_lbl["x"] + (box_lbl["width"] / 2), box_lbl["y"] + box_lbl["height"] + 16)
+        else:
+            # Fallback por coordenada relativa na viewport 1366x768 (canto superior direito da barra azul)
+            page.mouse.click(1110, 172)
+        page.wait_for_timeout(2500)
+
+        # 2. Localiza o contêiner da matriz "Qtd e % de demandas NIP por tema e subtema"
+        visual_tabela = page.locator(
+            "div.visualContainer, div.visualWrapper",
+            has_text=re.compile(r"Qtd e % de demandas NIP por tema e subtema", re.I)
+        ).locator("visible=true").first
+
+        if visual_tabela.is_visible():
+            # Clica no cabeçalho da coluna "%" dentro dessa tabela para ordenar do maior para o menor
+            cab_pct = visual_tabela.locator("div.columnHeaders, [role='columnheader']", has_text=re.compile(r"^\s*%\s*$")).first
+            if cab_pct.is_visible():
+                cab_pct.click()
+            else:
+                box_v = visual_tabela.bounding_box()
+                if box_v:
+                    # Coluna "%" fica no canto superior direito do cabeçalho da matriz
+                    page.mouse.click(box_v["x"] + box_v["width"] - 28, box_v["y"] + 34)
+            page.wait_for_timeout(2000)
+
+            # Tira o print recortado exclusivamente dessa tabela
+            visual_tabela.screenshot(path=caminho_extra)
+        else:
+            # Fallback de recorte geométrico da metade direita da tela (viewport 1366x768)
+            page.screenshot(
+                path=caminho_extra,
+                clip={"x": 670, "y": 245, "width": 545, "height": 475}
+            )
+
+    else:
+        page.screenshot(path=caminho_extra, full_page=True)
+
+    return {
+        "formato": "imagem",
+        "titulo": cap_cfg.get("titulo_pdf", item["titulo_pdf"]),
+        "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
+        "conteudo": caminho_extra,
+        "resumo_tela": capturar_texto_powerbi(page) if "capturar_texto_powerbi" in globals() else []
+    }
+
 def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta_temp, estado_nav):
     """Processa uma página do Power BI usando as regras definidas no catálogo."""
     cfg = item["config"]
@@ -656,19 +717,26 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
     else:
         periodo_lido = "Serie Historica"
     
-    # 5. Salva o print na pasta temporária
+    # 5. Salva o print principal na pasta temporária
     caminho_img = os.path.join(pasta_temp, f"{item['id']}.png")
     page.screenshot(path=caminho_img, full_page=True)
 
-    resumo_tela = capturar_texto_powerbi(page)
+    resultados = [
+        {
+            "formato": "imagem",
+            "titulo": item["titulo_pdf"],
+            "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
+            "conteudo": caminho_img,
+            "resumo_tela": capturar_texto_powerbi(page) if "capturar_texto_powerbi" in globals() else []
+        }
+    ]
 
-    return {
-        "formato": "imagem",
-        "titulo": item["titulo_pdf"],
-        "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
-        "conteudo": caminho_img,
-        "resumo_tela": resumo_tela,
-    }
+    # 6. Executa capturas adicionais configuradas para esta página (ex: Print 2 da Pág. 6)
+    for cap_extra in cfg.get("capturas_extras", []):
+        res_extra = executar_captura_extra_pbi(page, cap_extra, item, termo_op, periodo_lido, pasta_temp)
+        resultados.append(res_extra)
+
+    return resultados
 
 # ------------------------------------------------------------------------------
 # MOTOR 2: PRINT DE SITE EXTERNO
@@ -1502,7 +1570,7 @@ if st.button("Gerar Relatório", type="primary"):
                         else:
                             raise ValueError(f"Tipo de bloco desconhecido no catálogo: {tipo}")
 
-                        resultados_finais.append(res)
+                        resultados_finais.extend(res)
                         barra_progresso.progress((idx + 1) / total_etapas)
                 finally:
                     if browser:
