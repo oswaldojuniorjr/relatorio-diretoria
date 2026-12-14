@@ -627,23 +627,55 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
     caminho_extra = os.path.join(pasta_temp, f"{item['id']}_{cap_cfg.get('id_sufixo', 'extra')}.png")
 
     if acao == "tabela_tema_subtema_pag6":
+        
         # 1. Localiza o texto "Visualize em tabela" e clica no centro do ícone redondo logo abaixo dele
-        lbl_vis_tab = page.get_by_text(re.compile(r"Visualize em tabela", re.I)).locator("visible=true").first
-        box_lbl = lbl_vis_tab.bounding_box() if lbl_vis_tab.is_visible() else None
 
-        if box_lbl:
-            x_icone = box_lbl["x"] + (box_lbl["width"] / 2)
-            y_icone = box_lbl["y"] + box_lbl["height"] + 22
-            page.mouse.move(x_icone, y_icone)
-            page.wait_for_timeout(300)
-            page.mouse.click(x_icone, y_icone)
-        else:
-            # Coordenada calibrada na viewport 1366x768 (ícone branco à direita de "Período desejado")
-            page.mouse.move(1105, 178)
-            page.wait_for_timeout(300)
-            page.mouse.click(1105, 178)
+        clicou_tabela = False
 
-        page.wait_for_timeout(3500)
+        # Tentativa 1: Procura qualquer visual com role="button" no canto superior direito da barra azul (x > 1050, y entre 120 e 230)
+        botoes = page.locator("[role='button']:visible")
+        for i in range(botoes.count()):
+            b = botoes.nth(i)
+            box_b = b.bounding_box()
+            if box_b and box_b["x"] > 1040 and 120 <= box_b["y"] <= 220 and 20 <= box_b["width"] <= 90:
+                cx = box_b["x"] + box_b["width"] / 2
+                cy = box_b["y"] + box_b["height"] / 2
+                page.mouse.move(cx, cy)
+                page.wait_for_timeout(300)
+                page.mouse.down()
+                page.wait_for_timeout(100)
+                page.mouse.up()
+                clicou_tabela = True
+                break
+
+        # Tentativa 2: Localiza o texto visível "Visualize em tabela" e clica no centro do retângulo quadriculado abaixo dele
+        if not clicou_tabela:
+            lbls = page.get_by_text(re.compile(r"Visualize em tabela", re.I))
+            for i in range(lbls.count()):
+                lbl = lbls.nth(i)
+                if lbl.is_visible():
+                    box_lbl = lbl.bounding_box()
+                    if box_lbl and box_lbl["x"] > 1000:
+                        x_icone = box_lbl["x"] + (box_lbl["width"] / 2)
+                        y_icone = box_lbl["y"] + box_lbl["height"] + 26
+                        page.mouse.move(x_icone, y_icone)
+                        page.wait_for_timeout(300)
+                        page.mouse.down()
+                        page.wait_for_timeout(100)
+                        page.mouse.up()
+                        clicou_tabela = True
+                        break
+
+        # Tentativa 3: Coordenada fixa calibrada no centro do retângulo quadriculado (viewport 1366x768)
+        if not clicou_tabela:
+            page.mouse.move(1148, 178)
+            page.wait_for_timeout(300)
+            page.mouse.down()
+            page.wait_for_timeout(100)
+            page.mouse.up()
+
+        page.wait_for_timeout(4000)
+        
 
         # 2. Localiza a matriz "Qtd e % de demandas NIP por tema e subtema"
         visual_tabela = page.locator(
