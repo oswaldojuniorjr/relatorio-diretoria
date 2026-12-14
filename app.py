@@ -233,8 +233,9 @@ CATALOGO_RELATORIO = [
             "rubricas": [
                 {"nome": "Contraprestacao", "contas": ["31", "321"], "eh_base_receita": True},
                 {"nome": "Despesa Assistencial", "contas": ["41"], "eh_sinistralidade": True},
-                {"nome": "Despesa Administrativa", "contas": ["46"]},
+                {"nome": "Despesa Administrativa", "contas": ["46"], "eh_desp_admin": True},
                 {"nome": "Despesa de Comercializacao", "contas": ["43"]},
+                {"nome": "Multas Administrativas", "contas": ["466"], "eh_multas": True},
             ]
         }
     },
@@ -1470,7 +1471,7 @@ def ler_saldos_zip_contabil(url_zip, termo_digits, rubricas):
     return somas_por_rubrica, encontrou_operadora
 
 def executar_motor_zip_contabil(item, termo_op, pasta_temp):
-    """Processa as fontes .zip contábeis da ANS e monta KPIs, tabela comparativa e gráfico."""
+    """Processa as fontes .zip contábeis da ANS e monta KPIs, tabelas comparativas e gráfico."""
     cfg = item["config"]
     fontes = cfg.get("fontes_zip", [])
     rubricas = cfg.get("rubricas", [])
@@ -1491,9 +1492,11 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
     p1 = labels_periodos[0] if len(labels_periodos) >= 1 else "Periodo 1"
     p2 = labels_periodos[1] if len(labels_periodos) >= 2 else p1
 
-    # Identifica a rubrica base de receita (Contraprestação) para cálculo dos percentuais verticais
+    # Identifica as rubricas-chave para os indicadores derivados
     nome_receita = next((r["nome"] for r in rubricas if r.get("eh_base_receita")), rubricas[0]["nome"])
     nome_assist = next((r["nome"] for r in rubricas if r.get("eh_sinistralidade")), None)
+    nome_admin = next((r["nome"] for r in rubricas if r.get("eh_desp_admin")), None)
+    nome_multas = next((r["nome"] for r in rubricas if r.get("eh_multas")), None)
 
     rec_p1 = resultados_periodos.get(p1, {}).get(nome_receita, 0.0)
     rec_p2 = resultados_periodos.get(p2, {}).get(nome_receita, 0.0)
@@ -1501,10 +1504,29 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
     assist_p1 = resultados_periodos.get(p1, {}).get(nome_assist, 0.0) if nome_assist else 0.0
     assist_p2 = resultados_periodos.get(p2, {}).get(nome_assist, 0.0) if nome_assist else 0.0
 
+    admin_p1 = resultados_periodos.get(p1, {}).get(nome_admin, 0.0) if nome_admin else 0.0
+    admin_p2 = resultados_periodos.get(p2, {}).get(nome_admin, 0.0) if nome_admin else 0.0
+
+    multas_p1 = resultados_periodos.get(p1, {}).get(nome_multas, 0.0) if nome_multas else 0.0
+    multas_p2 = resultados_periodos.get(p2, {}).get(nome_multas, 0.0) if nome_multas else 0.0
+
+    # Sinistralidade assistencial (1 casa decimal)
     sinist_p1 = f"{(assist_p1 / rec_p1 * 100):.1f}%".replace(".", ",") if rec_p1 != 0 else "N/D"
     sinist_p2 = f"{(assist_p2 / rec_p2 * 100):.1f}%".replace(".", ",") if rec_p2 != 0 else "N/D"
 
-    # Monta as linhas da tabela comparativa
+    # Indicadores de Multas Administrativas (2 casas decimais para maior precisão)
+    multas_rec_p1 = f"{(multas_p1 / rec_p1 * 100):.2f}%".replace(".", ",") if rec_p1 != 0 else "N/D"
+    multas_rec_p2 = f"{(multas_p2 / rec_p2 * 100):.2f}%".replace(".", ",") if rec_p2 != 0 else "N/D"
+
+    multas_adm_p1 = f"{(multas_p1 / admin_p1 * 100):.2f}%".replace(".", ",") if admin_p1 != 0 else "N/D"
+    multas_adm_p2 = f"{(multas_p2 / admin_p2 * 100):.2f}%".replace(".", ",") if admin_p2 != 0 else "N/D"
+
+    indicadores_multas = [
+        ["Multas / Contraprestacao (466 / 31+321)", multas_rec_p1, multas_rec_p2],
+        ["Multas / Desp. Administrativa (466 / 46)", multas_adm_p1, multas_adm_p2],
+    ]
+
+    # Monta as linhas da tabela comparativa principal
     linhas_tabela = []
     nomes_graf, vals_graf_p1, vals_graf_p2 = [], [], []
 
@@ -1514,8 +1536,10 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
         v1 = resultados_periodos.get(p1, {}).get(r_nome, 0.0)
         v2 = resultados_periodos.get(p2, {}).get(r_nome, 0.0)
 
-        pct1 = f"{(v1 / rec_p1 * 100):.1f}%".replace(".", ",") if rec_p1 != 0 else "-"
-        pct2 = f"{(v2 / rec_p2 * 100):.1f}%".replace(".", ",") if rec_p2 != 0 else "-"
+        # Usa 2 casas decimais para Multas Administrativas e 1 casa para os demais grupos
+        casas = 2 if rub.get("eh_multas") else 1
+        pct1 = f"{(v1 / rec_p1 * 100):.{casas}f}%".replace(".", ",") if rec_p1 != 0 else "-"
+        pct2 = f"{(v2 / rec_p2 * 100):.{casas}f}%".replace(".", ",") if rec_p2 != 0 else "-"
 
         linhas_tabela.append([
             r_nome,
@@ -1552,17 +1576,18 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
             ],
             "colunas": ["Rubrica Contabil", "Conta(s)", f"{p1} (R$)", f"{p2} (R$)", f"% Rec. {p1}", f"% Rec. {p2}"],
             "linhas": linhas_tabela,
+            "indicadores_multas": indicadores_multas,
             "grafico": grafico_ok,
             "resumo_executivo": (
                 f"Contraprestacao (31+321): {formatar_moeda_brl(rec_p1)} ({p1}) e "
-                f"{formatar_moeda_brl(rec_p2)} ({p2}). Sinistralidade assistencial (41): "
-                f"{sinist_p1} ({p1}) vs. {sinist_p2} ({p2})."
+                f"{formatar_moeda_brl(rec_p2)} ({p2}). Sinistralidade (41): {sinist_p1} ({p1}) vs. {sinist_p2} ({p2}). "
+                f"Multas Adm. (466): {formatar_moeda_brl(multas_p1)} ({multas_rec_p1} da receita / {multas_adm_p1} da desp. adm. em {p1}) "
+                f"vs. {formatar_moeda_brl(multas_p2)} ({multas_rec_p2} da receita / {multas_adm_p2} da desp. adm. em {p2})."
                 if algum_registro
                 else f"Nenhum lancamento contabil encontrado no DIOPS ({p1}/{p2}) para o REG_ANS {termo_op}."
             ),
         },
     }
-
 
 # ==============================================================================
 # BLOCO 6: RENDERIZADOR UNIVERSAL DE PDF (IMAGENS, TEXTOS, TABELAS E BOLETINS)
@@ -1853,13 +1878,16 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             caminho_grafico=conteudo.get("grafico_classif"),
         )
 
-    # --- 5. RENDERIZAÇÃO DE DEMONSTRAÇÕES CONTÁBEIS DIOPS (BOLETIM VERDE ANS) ---
+     # --- 5. RENDERIZAÇÃO DE DEMONSTRAÇÕES CONTÁBEIS DIOPS (BOLETIM VERDE ANS) ---
     elif formato == "contabil_diops":
+        p1_lbl = conteudo.get("periodo_1", "4T2025")
+        p2_lbl = conteudo.get("periodo_2", "3T2026")
+
         desenhar_cabecalho_boletim_ans(
             pdf,
             titulo,
             subtitulo,
-            f"DIOPS | {conteudo.get('periodo_1', '')} vs {conteudo.get('periodo_2', '')}",
+            f"DIOPS | {p1_lbl} vs {p2_lbl}",
         )
         desenhar_kpi_strip_ans(pdf, y_top=25.5, kpis=conteudo.get("kpis", []))
 
@@ -1870,7 +1898,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             pdf.cell(277, 10, "Nenhum registro contabil encontrado para o REG_ANS informado nos arquivos DIOPS.")
             return
 
-        # Faixa de título da seção
+        # Faixa de título da seção principal
         y_sec = 43.0
         pdf.set_fill_color(238, 246, 241)
         pdf.rect(10, y_sec, 277, 6.5, "F")
@@ -1887,7 +1915,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         colunas = conteudo.get("colunas", [])
         linhas = conteudo.get("linhas", [])
         larguras_col = [42.0, 14.0, 32.0, 32.0, 17.5, 17.5]
-        h_row = 8.2
+        h_row = 7.6
 
         pdf.set_fill_color(0, 107, 56)
         pdf.set_draw_color(182, 214, 196)
@@ -1922,7 +1950,6 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
                 pdf.set_xy(x_t, y_r)
                 alinhamento = "L" if idx_c == 0 else ("C" if idx_c == 1 else "R")
                 txt_val = limpar_texto_pdf(val_c)
-                # Adiciona respiro interno para o texto não encostar nas bordas verticais
                 if idx_c == 0:
                     txt_val = f" {txt_val}"
                 elif alinhamento == "R":
@@ -1931,15 +1958,62 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
                 x_t += w_c
             y_r += h_row
 
-        # Nota metodológica discreta abaixo da tabela
+        # --- QUADRO DEDICADO: INDICADORES DE MULTAS ADMINISTRATIVAS (CONTA 466) ---
+        ind_multas = conteudo.get("indicadores_multas", [])
+        if ind_multas:
+            y_m = y_r + 5.0
+            # Faixa de subtítulo do quadro de multas (155 mm de largura)
+            pdf.set_fill_color(238, 246, 241)
+            pdf.rect(10, y_m, 155.0, 6.0, "F")
+            pdf.set_fill_color(0, 107, 56)
+            pdf.rect(10, y_m, 2.0, 6.0, "F")
+
+            pdf.set_xy(14, y_m + 0.6)
+            pdf.set_font("Arial", "B", 8.2)
+            pdf.set_text_color(0, 107, 56)
+            pdf.cell(150, 4.8, "Indicadores de Multas Administrativas (Conta 466)")
+
+            y_mt = y_m + 7.2
+            larguras_m = [95.0, 30.0, 30.0]
+            h_row_m = 7.2
+            cabs_m = ["Indicador Contabil", p1_lbl, p2_lbl]
+
+            pdf.set_fill_color(0, 107, 56)
+            pdf.set_draw_color(182, 214, 196)
+            pdf.set_text_color(255, 255, 255)
+            pdf.set_font("Arial", "B", 7.0)
+
+            x_t = 10.0
+            for idx_c, (c_nome, w_c) in enumerate(zip(cabs_m, larguras_m)):
+                pdf.set_xy(x_t, y_mt)
+                txt_cab = f" {limpar_texto_pdf(c_nome)}" if idx_c == 0 else limpar_texto_pdf(c_nome)
+                pdf.cell(w_c, h_row_m, txt_cab, border=1, align="L" if idx_c == 0 else "C", fill=True)
+                x_t += w_c
+
+            y_mr = y_mt + h_row_m
+            for idx_m, row_m in enumerate(ind_multas):
+                pdf.set_fill_color(246, 250, 247) if idx_m % 2 == 0 else pdf.set_fill_color(255, 255, 255)
+                pdf.set_font("Arial", "B", 7.3)
+                pdf.set_text_color(35, 45, 40)
+
+                x_t = 10.0
+                for idx_c, (val_c, w_c) in enumerate(zip(row_m, larguras_m)):
+                    pdf.set_xy(x_t, y_mr)
+                    txt_val = f" {limpar_texto_pdf(val_c)}" if idx_c == 0 else limpar_texto_pdf(val_c)
+                    pdf.cell(w_c, h_row_m, txt_val, border=1, align="L" if idx_c == 0 else "C", fill=True)
+                    x_t += w_c
+                y_mr += h_row_m
+            y_r = y_mr
+
+        # Nota metodológica discreta abaixo dos quadros
         pdf.set_xy(10, y_r + 3.0)
-        pdf.set_font("Arial", "I", 7.5)
+        pdf.set_font("Arial", "I", 7.2)
         pdf.set_text_color(80, 95, 87)
         pdf.multi_cell(
             155,
-            4.2,
+            3.8,
             "Nota: Valores acumulados extraidos da variavel VL_SALDO_FINAL (DIOPS/ANS). "
-            "Percentuais calculados sobre o total da Contraprestacao (contas 31 + 321).",
+            "A conta 466 (Multas Administrativas) integra o grupo 46 (Despesa Administrativa).",
         )
 
         # Gráfico comparativo à direita (x = 168 mm até 287 mm -> 119 mm de largura)
@@ -1952,7 +2026,6 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             w_mm = w_px * escala
             x_g = 168.0 + (119.0 - w_mm) / 2.0
             pdf.image(caminho_graf, x=x_g, y=y_tab, w=w_mm)
-
 
 # ==============================================================================
 # BLOCO 8: RELATÓRIO EXECUTIVO EM TABELA VERDE ANS (1 LINHA POR PÁGINA/BLOCO)
