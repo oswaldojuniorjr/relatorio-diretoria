@@ -17,7 +17,12 @@ import os
 import io
 import zipfile  # Permite abrir e extrair arquivos .zip diretamente em memória
 import numpy as np  # Auxilia no posicionamento das barras agrupadas no gráfico
-import streamlit as st
+
+# Desativa magic commands para impedir qualquer exibição acidental de "None" na interface
+try:
+    st.config.set_option("runner.magicEnabled", False)
+except Exception:
+    pass
 
 # ==============================================================================
 # BLOCO 1: CONFIGURAÇÃO INICIAL E CACHE DO NAVEGADOR
@@ -904,6 +909,7 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
 
     resultados = [
         {
+            "id": item["id"],
             "formato": "imagem",
             "titulo": item["titulo_pdf"],
             "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
@@ -1725,7 +1731,7 @@ def desenhar_par_tabela_grafico_ans(pdf, y_inicio, altura_bloco, titulo_sec, tab
         escala = min(151.0 / w_px, altura_util / h_px)
         w_mm = w_px * escala
         x_g = 136.0 + (151.0 - w_mm) / 2.0
-        pdf.image(caminho_grafico, x=x_g, y=y_conteudo, w=w_mm)
+        _ = pdf.image(caminho_grafico, x=x_g, y=y_conteudo, w=w_mm)
 
 
 def renderizar_bloco_no_pdf(pdf, resultado_bloco):
@@ -1751,7 +1757,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         escala = min(277.0 / w_px, 175.0 / h_px)
         w_mm = w_px * escala
         x_centralizado = 10.0 + (277.0 - w_mm) / 2.0
-        pdf.image(conteudo, x=x_centralizado, y=24, w=w_mm)
+        _ = pdf.image(conteudo, x=x_centralizado, y=24, w=w_mm)
 
     # --- 2. RENDERIZAÇÃO DE TEXTO EXTRAÍDO DE PDF PÚBLICO ---
     elif formato == "texto":
@@ -2025,7 +2031,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             escala = min(119.0 / w_px, 145.0 / h_px)
             w_mm = w_px * escala
             x_g = 168.0 + (119.0 - w_mm) / 2.0
-            pdf.image(caminho_graf, x=x_g, y=y_tab, w=w_mm)
+            _ = pdf.image(caminho_graf, x=x_g, y=y_tab, w=w_mm)
 
 # ==============================================================================
 # BLOCO 8: RELATÓRIO EXECUTIVO EM TABELA VERDE ANS (1 LINHA POR PÁGINA/BLOCO)
