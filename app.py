@@ -1341,42 +1341,49 @@ def gerar_grafico_comparativo_contabil(nomes_rubricas, vals_p1, vals_p2, label_p
     if not nomes_rubricas or (sum(abs(v) for v in vals_p1) == 0 and sum(abs(v) for v in vals_p2) == 0):
         return None
 
-    fig, ax = plt.subplots(figsize=(6.4, 4.4), dpi=180)
+    # Proporção ajustada ao quadro direito do PDF (119 mm x 135 mm) para máxima nitidez
+    fig, ax = plt.subplots(figsize=(6.0, 5.2), dpi=200)
     fig.patch.set_facecolor("#F7FBF8")
     ax.set_facecolor("#F7FBF8")
 
-    y = np.arange(len(nomes_rubricas))
-    altura_barra = 0.35
+    # Quebra nomes longos em 2 linhas para ganhar espaço horizontal para as barras
+    nomes_formatados = [
+        n.replace("Despesa de ", "Despesa de\n").replace("Despesa ", "Despesa\n")
+        for n in nomes_rubricas
+    ]
+
+    y = np.arange(len(nomes_formatados))
+    altura_barra = 0.36
 
     # Barras do 1º período (Verde Escuro ANS) e do 2º período (Verde Médio ANS)
     barras_1 = ax.barh(y - altura_barra / 2, vals_p1, height=altura_barra, color="#006B38", label=label_p1)
     barras_2 = ax.barh(y + altura_barra / 2, vals_p2, height=altura_barra, color="#4CAF7D", label=label_p2)
 
     ax.set_yticks(y)
-    ax.set_yticklabels(nomes_rubricas, fontsize=8.5, fontweight="bold", color="#1F3328")
+    ax.set_yticklabels(nomes_formatados, fontsize=9.5, fontweight="bold", color="#1F3328")
     ax.invert_yaxis()  # Mantém a primeira rubrica (Contraprestação) no topo
 
     todos_vals = [abs(v) for v in (vals_p1 + vals_p2)]
     max_v = max(todos_vals) if todos_vals else 1.0
     min_v = min(vals_p1 + vals_p2) if (vals_p1 + vals_p2) else 0.0
 
-    # Define margem horizontal confortável para os rótulos numéricos não cortarem
-    lim_esq = min_v * 1.35 if min_v < 0 else 0
-    lim_dir = max_v * 1.38 if max_v > 0 else 1.0
+    # Margem horizontal folgada para os valores abreviados na ponta das barras
+    lim_esq = min_v * 1.40 if min_v < 0 else 0
+    lim_dir = max_v * 1.42 if max_v > 0 else 1.0
     ax.set_xlim(lim_esq, lim_dir)
 
     ax.xaxis.set_visible(False)
     for spine in ("top", "right", "bottom"):
         ax.spines[spine].set_visible(False)
     ax.spines["left"].set_color("#B6D6C4")
-    ax.spines["left"].set_linewidth(0.9)
+    ax.spines["left"].set_linewidth(1.0)
     ax.tick_params(axis="y", length=0, pad=6)
 
-    # Adiciona os valores abreviados na ponta de cada barra
+    # Valores abreviados com fonte maior e mais legível na ponta de cada barra
     for barras, cor_txt in [(barras_1, "#004D28"), (barras_2, "#1E5E3E")]:
         for barra in barras:
             largura = barra.get_width()
-            deslocamento = max_v * 0.02 if largura >= 0 else -(max_v * 0.02)
+            deslocamento = max_v * 0.025 if largura >= 0 else -(max_v * 0.025)
             alinhamento = "left" if largura >= 0 else "right"
             ax.text(
                 largura + deslocamento,
@@ -1384,7 +1391,7 @@ def gerar_grafico_comparativo_contabil(nomes_rubricas, vals_p1, vals_p2, label_p
                 formatar_valor_curto_grafico(largura),
                 va="center",
                 ha=alinhamento,
-                fontsize=7.6,
+                fontsize=8.8,
                 fontweight="bold",
                 color=cor_txt,
             )
@@ -1392,15 +1399,15 @@ def gerar_grafico_comparativo_contabil(nomes_rubricas, vals_p1, vals_p2, label_p
     ax.set_title(
         f"Comparativo Contabil: {label_p1} vs. {label_p2}",
         loc="left",
-        fontsize=9.5,
+        fontsize=10.5,
         fontweight="bold",
         color="#006B38",
-        pad=10,
+        pad=12,
     )
-    ax.legend(loc="lower right", frameon=True, facecolor="#FFFFFF", edgecolor="#B6D6C4", fontsize=8.0)
+    ax.legend(loc="lower right", frameon=True, facecolor="#FFFFFF", edgecolor="#B6D6C4", fontsize=9.0)
 
     plt.tight_layout()
-    plt.savefig(caminho_png, dpi=180, facecolor=fig.get_facecolor())
+    plt.savefig(caminho_png, dpi=200, facecolor=fig.get_facecolor())
     plt.close(fig)
     return caminho_png
 
@@ -1875,23 +1882,24 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         pdf.set_text_color(0, 107, 56)
         pdf.cell(270, 5, "Composicao Contabil por Rubrica (VL_SALDO_FINAL) e Participacao sobre Contraprestacao")
 
-        # Tabela comparativa à esquerda (largura total = 152 mm -> 44 + 16 + 30 + 30 + 16 + 16)
+        # Tabela comparativa à esquerda (largura total = 155 mm -> 42 + 14 + 32 + 32 + 17.5 + 17.5)
         y_tab = y_sec + 8.5
         colunas = conteudo.get("colunas", [])
         linhas = conteudo.get("linhas", [])
-        larguras_col = [44.0, 16.0, 30.0, 30.0, 16.0, 16.0]
-        h_row = 7.5
+        larguras_col = [42.0, 14.0, 32.0, 32.0, 17.5, 17.5]
+        h_row = 8.2
 
         pdf.set_fill_color(0, 107, 56)
         pdf.set_draw_color(182, 214, 196)
         pdf.set_text_color(255, 255, 255)
-        pdf.set_font("Arial", "B", 7.3)
+        pdf.set_font("Arial", "B", 6.8)
 
         x_t = 10.0
         for idx_c, (c_nome, w_c) in enumerate(zip(colunas, larguras_col)):
             pdf.set_xy(x_t, y_tab)
-            alinhamento = "L" if idx_c == 0 else ("C" if idx_c == 1 else "R")
-            pdf.cell(w_c, h_row, limpar_texto_pdf(c_nome), border=1, align=alinhamento, fill=True)
+            alinhamento = "L" if idx_c == 0 else "C"
+            txt_cab = f" {limpar_texto_pdf(c_nome)}" if idx_c == 0 else limpar_texto_pdf(c_nome)
+            pdf.cell(w_c, h_row, txt_cab, border=1, align=alinhamento, fill=True)
             x_t += w_c
 
         y_r = y_tab + h_row
@@ -1899,44 +1907,50 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             # Destaca a primeira linha (Contraprestação) em verde suave
             if r_idx == 0:
                 pdf.set_fill_color(218, 238, 226)
-                pdf.set_font("Arial", "B", 7.3)
+                pdf.set_font("Arial", "B", 7.4)
                 pdf.set_text_color(0, 82, 43)
             else:
                 if r_idx % 2 == 1:
                     pdf.set_fill_color(246, 250, 247)
                 else:
                     pdf.set_fill_color(255, 255, 255)
-                pdf.set_font("Arial", "", 7.2)
+                pdf.set_font("Arial", "", 7.3)
                 pdf.set_text_color(35, 45, 40)
 
             x_t = 10.0
             for idx_c, (val_c, w_c) in enumerate(zip(row, larguras_col)):
                 pdf.set_xy(x_t, y_r)
                 alinhamento = "L" if idx_c == 0 else ("C" if idx_c == 1 else "R")
-                pdf.cell(w_c, h_row, limpar_texto_pdf(val_c), border=1, align=alinhamento, fill=True)
+                txt_val = limpar_texto_pdf(val_c)
+                # Adiciona respiro interno para o texto não encostar nas bordas verticais
+                if idx_c == 0:
+                    txt_val = f" {txt_val}"
+                elif alinhamento == "R":
+                    txt_val = f"{txt_val} "
+                pdf.cell(w_c, h_row, txt_val, border=1, align=alinhamento, fill=True)
                 x_t += w_c
             y_r += h_row
 
         # Nota metodológica discreta abaixo da tabela
-        pdf.set_xy(10, y_r + 2.5)
-        pdf.set_font("Arial", "I", 7.2)
-        pdf.set_text_color(90, 105, 97)
+        pdf.set_xy(10, y_r + 3.0)
+        pdf.set_font("Arial", "I", 7.5)
+        pdf.set_text_color(80, 95, 87)
         pdf.multi_cell(
-            152,
-            3.8,
+            155,
+            4.2,
             "Nota: Valores acumulados extraidos da variavel VL_SALDO_FINAL (DIOPS/ANS). "
             "Percentuais calculados sobre o total da Contraprestacao (contas 31 + 321).",
         )
 
-        # Gráfico comparativo à direita (x = 165 mm até 287 mm -> 122 mm de largura)
+        # Gráfico comparativo à direita (x = 168 mm até 287 mm -> 119 mm de largura)
         caminho_graf = conteudo.get("grafico")
         if caminho_graf and os.path.exists(caminho_graf):
             from PIL import Image
             with Image.open(caminho_graf) as im:
                 w_px, h_px = im.size
-            escala = min(122.0 / w_px, 145.0 / h_px)
+            escala = min(119.0 / w_px, 145.0 / h_px)
             w_mm = w_px * escala
-            x_g = 165.0 + (122.0 - w_mm) / 2.0
+            x_g = 168.0 + (119.0 - w_mm) / 2.0
             pdf.image(caminho_graf, x=x_g, y=y_tab, w=w_mm)
 
 
