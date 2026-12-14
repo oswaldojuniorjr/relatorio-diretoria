@@ -1084,8 +1084,9 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
         dt_ini_num, dt_fim_num = None, None
         periodo_txt = f"Ano {anos_alvo[0]}" if anos_alvo else "Padrao"
     else:
-        dt_ini_num = int(ano_ini) * 100 + int(MESES_PT.index(mes_ini) + 1)
-        dt_fim_num = int(ano_fim) * 100 + int(MESES_PT.index(mes_fim) + 1)
+        mapa_m = {"jan": 1, "fev": 2, "mar": 3, "abr": 4, "mai": 5, "jun": 6, "jul": 7, "ago": 8, "set": 9, "out": 10, "nov": 11, "dez": 12}
+        dt_ini_num = int(ano_ini) * 100 + mapa_m.get(mes_ini.lower().strip(), 1)
+        dt_fim_num = int(ano_fim) * 100 + mapa_m.get(mes_fim.lower().strip(), 12)
         anos_alvo = [ano for ano in sorted(urls_por_ano.keys()) if int(ano_ini) <= int(ano) <= int(ano_fim)]
         periodo_txt = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
 
