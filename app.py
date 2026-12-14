@@ -42,8 +42,14 @@ ANOS_LISTA = [str(a) for a in range(2023, ANO_ATUAL+1)]
 #   - "pdf_texto"   : Baixa um PDF público, extrai textos filtrados e formata parágrafos.
 #   - "tabela_dados": Lê um Excel (.xlsx) ou CSV público, filtra e desenha tabela.
 
-URL_PAINEL_1 = "https://app.powerbi.com/view?r=eyJrIjoiNTdmZTY1OWEtYmY5ZC00M2NjLTkyN2YtOTQ4NjA5NTZlMTZkIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
-URL_PAINEL_2 = "https://app.powerbi.com/view?r=eyJrIjoiM2EyNGY3OGItNWZmYy00ZTJkLWI5YjAtMWU3OTFlZWNmNTYxIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
+# Painel NIP
+URL_PAINEL_NIP = "https://app.powerbi.com/view?r=eyJrIjoiNTdmZTY1OWEtYmY5ZC00M2NjLTkyN2YtOTQ4NjA5NTZlMTZkIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
+
+# Painel IGR
+URL_PAINEL_IGR = "https://app.powerbi.com/view?r=eyJrIjoiYmJjOTgwYjUtYWU2YS00MTgzLWFmYzMtNjA0MTJhNDdjYWEzIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
+
+# Painel DIOPE
+URL_PAINEL_DIOPE = "https://app.powerbi.com/view?r=eyJrIjoiM2EyNGY3OGItNWZmYy00ZTJkLWI5YjAtMWU3OTFlZWNmNTYxIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
 
 URL_PDF_1 = "https://www.gov.br/ans/pt-br/acesso-a-informacao/transparencia-e-prestacao-de-contas/prestacao-de-contas/Relatorio_anual_de_gestao__RAG_2025_r07.pdf"
 URL_NIP_PDA_2023 = "https://dadosabertos.ans.gov.br/FTP/PDA/demandas_dos_consumidores_nip/pda-013-demandas_dos_consumidores_nip-2023.csv"
@@ -61,7 +67,7 @@ CATALOGO_RELATORIO = [
         "titulo_pdf": "Demandas NIP - Visao por UF",
         "ativo_por_padrao": True,
         "config": {
-            "url": URL_PAINEL_1,
+            "url": URL_PAINEL_NIP,
             "pagina": 3,
             "regra_operadora": "padrao_busca_texto",
             "regra_periodo": "arvore_ano_mes",
@@ -83,7 +89,7 @@ CATALOGO_RELATORIO = [
         "titulo_pdf": "Historico - Quantitativo de Demandas NIP",
         "ativo_por_padrao": True,
         "config": {
-            "url": URL_PAINEL_1,
+            "url": URL_PAINEL_NIP,
             "pagina": 4,
             "regra_operadora": "padrao_busca_texto",
             "regra_periodo": "arvore_ano_mes",
@@ -104,7 +110,7 @@ CATALOGO_RELATORIO = [
         "titulo_pdf": "Visao por Operadora - Demandas x Beneficiarios",
         "ativo_por_padrao": True,
         "config": {
-            "url": URL_PAINEL_1,
+            "url": URL_PAINEL_NIP,
             "pagina": 6,
             "regra_operadora": "padrao_busca_texto",
             "regra_periodo": "arvore_ano_mes",
@@ -132,7 +138,7 @@ CATALOGO_RELATORIO = [
         "titulo_pdf": "Indicadores de Resultado - Margem de Lucro Liquido",
         "ativo_por_padrao": True,
         "config": {
-            "url": URL_PAINEL_2,
+            "url": URL_PAINEL_DIOPE,
             "pagina": 23,
             "regra_operadora": "desmarcar_tudo_e_buscar",  
             "regra_periodo": None,                   # Esta página não possui filtro de período
@@ -172,6 +178,37 @@ CATALOGO_RELATORIO = [
             }
         }
     },
+
+        # --- ITEM 7: PAINEL 3 (IGR) - PÁG. 7 (2 PRINTS: MÉDICO-HOSPITALAR + ODONTOLÓGICO) ---
+    {
+        "id": "p3_pag7",
+        "tipo": "powerbi",
+        "nome_menu": "Painel 3 (IGR) - Pág. 7: Visão por Operadora (Médico-Hospitalar e Odontológico)",
+        "titulo_pdf": "IGR - Segmento Medico Hospitalar",  # Título da 1ª página capturada (cobertura padrão)
+        "ativo_por_padrao": True,
+        "config": {
+            "url": URL_PAINEL_IGR,
+            "pagina": 7,                                   # Navega até a página 7 de 8 ("Visão por Operadora")
+            "regra_operadora": "padrao_busca_texto",       # Abre slicer 'Operadora', digita registro e seleciona
+            "regra_periodo": "arvore_ano_mes",             # Abre 'Período desejado' e marca os meses
+            "params_periodo": {
+                "cliques_selecionar_tudo": 2,              # 2 cliques em 'Selecionar tudo' para desmarcar 2025/2026
+                "ano_aberto_padrao": None,                 # Nenhum ano histórico vem expandido por padrão
+                "idx_dropdown_periodo": 2,                 # 3º dropdown da barra (índice 2)
+                "sempre_marcar_meses": True                # Força expandir a setinha do ano e marcar mês a mês
+            },
+            "filtros_extras": [],
+            # Captura adicional executada logo após o print principal (Médico-hospitalar)
+            "capturas_extras": [
+                {
+                    "id_sufixo": "odontologico",
+                    "titulo_pdf": "IGR - Segmento Exclusivamente Odontologico",
+                    "acao": "selecionar_cobertura_odontologica_igr"
+                }
+            ]
+        }
+    },
+
 
 
     # ==========================================================================
@@ -414,6 +451,8 @@ def regra_periodo_arvore_ano_mes(page, plano_datas, params):
     qtd_cliques_sel_tudo = params.get("cliques_selecionar_tudo", 2)
     ano_aberto = params.get("ano_aberto_padrao", None)
     idx_fallback = params.get("idx_dropdown_periodo", 1)
+    # Quando True (ex: Painel IGR), expande sempre a setinha do ano e marca os meses um a um
+    sempre_marcar_meses = params.get("sempre_marcar_meses", False)
 
     slicer_periodo = page.locator("div.slicer-container", has_text=re.compile("Período desejado|Período|Competência", re.I)).first
     if slicer_periodo.is_visible():
@@ -466,7 +505,8 @@ def regra_periodo_arvore_ano_mes(page, plano_datas, params):
     for ano in sorted(plano_datas.keys(), key=int):
         lista_meses = plano_datas[ano]
         este_ano_ja_esta_aberto = (ano_aberto is not None and int(ano) == int(ano_aberto))
-        eh_ano_completo = (len(lista_meses) == 12)
+        # Só marca a caixa pai do ano inteiro se 'sempre_marcar_meses' estiver desativado
+        eh_ano_completo = (len(lista_meses) == 12) and (not sempre_marcar_meses)
 
         item_ano_row = rolar_ate_item(page, re.compile(f"^{ano}$"), lista_x, lista_y, max_tentativas=50)
         if not item_ano_row.is_visible():
@@ -729,10 +769,45 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
         else:
             page.screenshot(path=caminho_extra, full_page=True)
 
-    else:
+    elif acao == "selecionar_cobertura_odontologica_igr":
+        # 1. Localiza o slicer 'Cobertura assistencial' (2º filtro da barra superior) e abre o dropdown
+        slicer_cob = page.locator(
+            "div.slicer-container",
+            has_text=re.compile(r"Cobertura assistencial", re.I)
+        ).first
+
+        if slicer_cob.is_visible():
+            slicer_cob.locator("div.slicer-dropdown-menu").first.click()
+        else:
+            # Fallback pelo índice do 2º dropdown visível na página
+            page.locator("div.slicer-dropdown-menu").nth(1).click()
+        page.wait_for_timeout(1200)
+
+        # 2. Localiza e seleciona a opção 'Exclusivamente odontológica' (seleção única / radio button)
+        opcao_odonto = page.locator(
+            "div.slicerItemContainer:visible",
+            has_text=re.compile(r"Exclusivamente odontol", re.I)
+        ).first
+
+        if opcao_odonto.is_visible():
+            opcao_odonto.click()
+        else:
+            # Fallback via busca textual direta na janela suspensa
+            page.get_by_text(re.compile(r"Exclusivamente odontol", re.I)).locator("visible=true").first.click()
+        page.wait_for_timeout(800)
+
+        # 3. Fecha o dropdown clicando na barra superior neutra e aguarda os gráficos atualizarem
+        page.mouse.click(680, 25)
+        page.wait_for_timeout(3000)
+
+        # 4. Salva o segundo print da Página 7 (Segmento Exclusivamente Odontológico)
         page.screenshot(path=caminho_extra, full_page=True)
 
+    else:
+        page.screenshot(path=caminho_extra, full_page=True)
+   
     return {
+        "id": f"{item['id']}_{cap_cfg.get('id_sufixo', 'extra')}",
         "formato": "imagem",
         "titulo": cap_cfg.get("titulo_pdf", item["titulo_pdf"]),
         "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
@@ -801,7 +876,16 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
         res_extra = executar_captura_extra_pbi(page, cap_extra, item, termo_op, periodo_lido, pasta_temp)
         resultados.append(res_extra)
 
-    return resultados
+    resultados = [
+        {
+            "id": item["id"],
+            "formato": "imagem",
+            "titulo": item["titulo_pdf"],
+            "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
+            "conteudo": caminho_img,
+            "resumo_tela": capturar_texto_powerbi(page) if "capturar_texto_powerbi" in globals() else []
+        }
+    ]
 
 # ------------------------------------------------------------------------------
 # MOTOR 2: PRINT DE SITE EXTERNO
