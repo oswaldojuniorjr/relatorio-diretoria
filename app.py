@@ -622,7 +622,7 @@ def capturar_texto_powerbi(page, limite_itens=16):
     return limpos
 
 def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, pasta_temp):
-    """Executa interações pós-filtro e tira um print adicional (ex: recorte de tabela)."""
+    """Executa interações pós-filtro e tira um print adicional (ex: Modo de Foco da tabela)."""
     acao = cap_cfg.get("acao")
     caminho_extra = os.path.join(pasta_temp, f"{item['id']}_{cap_cfg.get('id_sufixo', 'extra')}.png")
 
@@ -645,7 +645,6 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
 
         page.mouse.move(px, py)
         page.wait_for_timeout(300)
-
         page.mouse.click(px, py)
         page.wait_for_timeout(2200)
 
@@ -667,28 +666,66 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
             }""", [px, py])
             page.wait_for_timeout(2500)
 
-        # 2. Localiza a matriz pelo trecho fixo "por tema e subtema" (independe do nome da operadora no título)
+        # 2. Localiza a matriz "por tema e subtema" e ordena pela coluna "%"
         visual_tabela = page.locator(
             "div.visualContainer:visible",
             has_text=re.compile(r"por tema e subtema", re.I)
         ).first
 
         if visual_tabela.is_visible():
-            # Clica no cabeçalho da coluna "%" para ordenar do maior para o menor
             cab_pct = visual_tabela.locator("div.pivotTableCellWrap, [role='columnheader']", has_text=re.compile(r"^\s*%\s*$")).first
             if cab_pct.is_visible():
                 cab_pct.click()
             else:
                 box_v = visual_tabela.bounding_box()
                 if box_v:
-                    # Clica no canto superior direito onde fica o cabeçalho "%" (abaixo do título da matriz)
                     page.mouse.click(box_v["x"] + box_v["width"] - 24, box_v["y"] + 46)
+            page.wait_for_timeout(2000)
+
+            # 3. Abre o "Modo de foco" da matriz
+            box_v = visual_tabela.bounding_box()
+            if box_v:
+                page.mouse.move(box_v["x"] + box_v["width"] / 2, box_v["y"] + 12)
+                page.wait_for_timeout(500)
+
+            btn_foco = page.locator(
+                "button[aria-label*='foco' i]:visible, button[title*='foco' i]:visible, [data-testid*='focus-mode']:visible"
+            ).first
+
+            if btn_foco.is_visible():
+                btn_foco.click()
+            elif box_v:
+                # Posição exata do ícone "Modo de foco" no canto superior direito do visual (penúltimo ícone antes de "...")
+                page.mouse.click(box_v["x"] + box_v["width"] - 36, box_v["y"] + 12)
+
             page.wait_for_timeout(2500)
             page.mouse.move(10, 10)
-            page.wait_for_timeout(400)
+            page.wait_for_timeout(300)
 
-            # Tira o print recortado exclusivamente dessa matriz
-            visual_tabela.screenshot(path=caminho_extra)
+            # 4. Recorta SOMENTE o corpo da tabela no Modo de Foco (sem o título e sem "Voltar ao relatório")
+            tabela_foco = page.locator("div.pivotTableContainer:visible").first
+            if tabela_foco.is_visible():
+                box_t = tabela_foco.bounding_box()
+                if box_t:
+                    # Ajusta a largura exata das 3 colunas (Tema/Subtema + Qtd + %) sem pegar espaço vazio à direita
+                    largura_util = min(box_t["width"], 430)
+                    page.screenshot(
+                        path=caminho_extra,
+                        clip={
+                            "x": box_t["x"],
+                            "y": box_t["y"],
+                            "width": largura_util,
+                            "height": box_t["height"]
+                        }
+                    )
+                else:
+                    tabela_foco.screenshot(path=caminho_extra)
+            else:
+                # Fallback geométrico calibrado pela tela de Modo de Foco (1366x768)
+                page.screenshot(
+                    path=caminho_extra,
+                    clip={"x": 45, "y": 158, "width": 415, "height": 545}
+                )
         else:
             page.screenshot(path=caminho_extra, full_page=True)
 
