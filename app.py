@@ -627,17 +627,25 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
     caminho_extra = os.path.join(pasta_temp, f"{item['id']}_{cap_cfg.get('id_sufixo', 'extra')}.png")
 
     if acao == "tabela_tema_subtema_pag6":
-        # 1. Clica no ícone logo abaixo do texto "Visualize em tabela"
+        # 1. Localiza o texto "Visualize em tabela" e clica no centro do ícone redondo logo abaixo dele
         lbl_vis_tab = page.get_by_text(re.compile(r"Visualize em tabela", re.I)).locator("visible=true").first
         box_lbl = lbl_vis_tab.bounding_box() if lbl_vis_tab.is_visible() else None
-        if box_lbl:
-            page.mouse.click(box_lbl["x"] + (box_lbl["width"] / 2), box_lbl["y"] + box_lbl["height"] + 16)
-        else:
-            # Fallback por coordenada relativa na viewport 1366x768 (canto superior direito da barra azul)
-            page.mouse.click(1110, 172)
-        page.wait_for_timeout(2500)
 
-        # 2. Localiza o contêiner da matriz "Qtd e % de demandas NIP por tema e subtema"
+        if box_lbl:
+            x_icone = box_lbl["x"] + (box_lbl["width"] / 2)
+            y_icone = box_lbl["y"] + box_lbl["height"] + 22
+            page.mouse.move(x_icone, y_icone)
+            page.wait_for_timeout(300)
+            page.mouse.click(x_icone, y_icone)
+        else:
+            # Coordenada calibrada na viewport 1366x768 (ícone branco à direita de "Período desejado")
+            page.mouse.move(1105, 178)
+            page.wait_for_timeout(300)
+            page.mouse.click(1105, 178)
+
+        page.wait_for_timeout(3500)
+
+        # 2. Localiza a matriz "Qtd e % de demandas NIP por tema e subtema"
         visual_tabela = page.locator(
             "div.visualContainer, div.visualWrapper",
             has_text=re.compile(r"Qtd e % de demandas NIP por tema e subtema", re.I)
@@ -645,15 +653,17 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
 
         if visual_tabela.is_visible():
             # Clica no cabeçalho da coluna "%" dentro dessa tabela para ordenar do maior para o menor
-            cab_pct = visual_tabela.locator("div.columnHeaders, [role='columnheader']", has_text=re.compile(r"^\s*%\s*$")).first
+            cab_pct = visual_tabela.locator(
+                "div.columnHeaders [role='columnheader'], div.pivotTableCellWrap",
+                has_text=re.compile(r"^\s*%\s*$")
+            ).first
             if cab_pct.is_visible():
                 cab_pct.click()
             else:
                 box_v = visual_tabela.bounding_box()
                 if box_v:
-                    # Coluna "%" fica no canto superior direito do cabeçalho da matriz
-                    page.mouse.click(box_v["x"] + box_v["width"] - 28, box_v["y"] + 34)
-            page.wait_for_timeout(2000)
+                    page.mouse.click(box_v["x"] + box_v["width"] - 26, box_v["y"] + 36)
+            page.wait_for_timeout(2500)
 
             # Tira o print recortado exclusivamente dessa tabela
             visual_tabela.screenshot(path=caminho_extra)
@@ -661,7 +671,7 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
             # Fallback de recorte geométrico da metade direita da tela (viewport 1366x768)
             page.screenshot(
                 path=caminho_extra,
-                clip={"x": 670, "y": 245, "width": 545, "height": 475}
+                clip={"x": 675, "y": 245, "width": 540, "height": 475}
             )
 
     else:
