@@ -2357,6 +2357,35 @@ modo_saida = st.radio(
     horizontal=True,
 )
 
+
+class BarraProgressoLimpa:
+    """
+    Barra de progresso visual verde ANS renderizada em um único st.empty().
+    Evita subcontainers nativos que exibem 'None' residual ao finalizar.
+    """
+    def __init__(self):
+        self._box = st.empty()
+
+    def progress(self, valor, text=""):
+        pct = max(0, min(100, int(round(float(valor) * 100))))
+        self._box.markdown(
+            f"""
+            <div style="margin: 10px 0 14px 0;">
+                <div style="font-size: 0.88rem; color: #1f3328; margin-bottom: 5px; font-weight: 500;">
+                    {text} <strong>({pct}%)</strong>
+                </div>
+                <div style="width: 100%; background-color: #e6efe9; border-radius: 6px; height: 10px; overflow: hidden;">
+                    <div style="width: {pct}%; background-color: #006B38; height: 100%; transition: width 0.25s ease;"></div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    def limpar(self):
+        self._box.markdown("")
+
+
 def _executar_orquestracao_bloco7(
     termo,
     itens_selecionados,
@@ -2370,9 +2399,8 @@ def _executar_orquestracao_bloco7(
     barra_progresso,
 ):
     """
-    Executa a coleta dos motores e a montagem dos PDFs em uma função isolada.
-    Atribuir retornos internos com '_ =' evita que o recurso de magic commands
-    do Streamlit imprima 'None' na tela durante a execução.
+    Executa a coleta dos motores e a montagem dos PDFs em uma função isolada,
+    preservando a ordem original do catálogo na saída final.
     """
     with tempfile.TemporaryDirectory() as pasta_temp:
         total_etapas = len(itens_selecionados)
@@ -2398,7 +2426,7 @@ def _executar_orquestracao_bloco7(
 
         try:
             if precisa_navegador:
-                _ = barra_progresso.progress(0.02, text="Abrindo navegador headless para painéis...")
+                barra_progresso.progress(0.02, text="Abrindo navegador headless para painéis...")
                 browser = playwright_ctx.chromium.launch(headless=True)
                 context = browser.new_context(viewport={"width": 1366, "height": 768}, locale="pt-BR")
                 page = context.new_page()
@@ -2408,7 +2436,7 @@ def _executar_orquestracao_bloco7(
             for passo, (idx_original, item) in enumerate(ordem_execucao):
                 # Reserva até 85% da barra para o processamento de todos os motores
                 pct_inicio = round((passo / total_etapas) * 0.85, 2)
-                _ = barra_progresso.progress(
+                barra_progresso.progress(
                     pct_inicio,
                     text=f"Processando ({passo + 1}/{total_etapas}): {item['nome_menu']}...",
                 )
@@ -2442,15 +2470,15 @@ def _executar_orquestracao_bloco7(
                     resultados_por_indice[idx_original] = []
 
                 pct_fim = round(((passo + 1) / total_etapas) * 0.85, 2)
-                _ = barra_progresso.progress(
+                barra_progresso.progress(
                     pct_fim,
                     text=f"Concluído ({passo + 1}/{total_etapas}): {item['nome_menu']}",
                 )
         finally:
             if browser:
-                _ = browser.close()
+                browser.close()
             if playwright_ctx:
-                _ = playwright_ctx.stop()
+                playwright_ctx.stop()
 
         # Reconstrói a lista na ordem exata selecionada pelo usuário
         resultados_finais = []
@@ -2460,11 +2488,11 @@ def _executar_orquestracao_bloco7(
         # Etapa 2 (85% -> 95%): Montagem do Relatório Consolidado Completo
         pdf_bytes = None
         if modo_saida in ("Gerar os dois", "Só Relatório Completo"):
-            _ = barra_progresso.progress(0.88, text="Montando o Relatório Consolidado PDF...")
+            barra_progresso.progress(0.88, text="Montando o Relatório Consolidado PDF...")
             pdf = FPDF(orientation="L", unit="mm", format="A4")
-            _ = pdf.set_auto_page_break(auto=True, margin=15)
+            pdf.set_auto_page_break(auto=True, margin=15)
             for bloco_res in resultados_finais:
-                _ = renderizar_bloco_no_pdf(pdf, bloco_res)
+                renderizar_bloco_no_pdf(pdf, bloco_res)
             saida_pdf = pdf.output()
             pdf_bytes = (
                 bytes(saida_pdf)
@@ -2475,7 +2503,7 @@ def _executar_orquestracao_bloco7(
         # Etapa 3 (95% -> 100%): Montagem do Relatório Executivo para Diretoria
         pdf_exec_bytes = None
         if modo_saida in ("Gerar os dois", "Só Relatório Executivo"):
-            _ = barra_progresso.progress(0.95, text="Gerando Relatório Executivo para Diretoria...")
+            barra_progresso.progress(0.95, text="Gerando Relatório Executivo para Diretoria...")
             periodo_exec = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
             pdf_exec_bytes = gerar_pdf_executivo_diretoria(resultados_finais, termo, periodo_exec)
 
@@ -2491,8 +2519,9 @@ if st.button("Gerar Relatório", type="primary"):
         termo = registro.strip()
         plano_datas = gerar_plano_datas(mes_ini, ano_ini, mes_fim, ano_fim)
 
-        # Barra de progresso nativa com texto dinâmico integrado
-        barra_progresso = st.progress(0, text="Iniciando geração do relatório...")
+        # Instancia a barra de progresso limpa em verde ANS
+        barra_progresso = BarraProgressoLimpa()
+        barra_progresso.progress(0, text="Iniciando geração do relatório...")
 
         try:
             pdf_bytes, pdf_exec_bytes = _executar_orquestracao_bloco7(
@@ -2514,11 +2543,12 @@ if st.button("Gerar Relatório", type="primary"):
                 "pdf_executivo": pdf_exec_bytes,
             }
 
-            _ = barra_progresso.progress(1.0, text="100% concluído!")
+            barra_progresso.limpar()
             st.success("Relatório(s) pronto(s) para download!")
 
         except Exception as e:
             import traceback
+            barra_progresso.limpar()
             st.error(f"Erro durante a geração do relatório: {e}")
             st.code(traceback.format_exc())
 
@@ -2548,4 +2578,5 @@ if prontos:
                 use_container_width=True,
                 key="dl_pdf_executivo",
             )
+
 
