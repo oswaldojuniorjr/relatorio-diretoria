@@ -640,25 +640,21 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
         def mudou_para_tabela():
             return page.locator(
                 "div.visualContainer:visible",
-                has_text=re.compile(r"Qtd e % de demandas NIP por tema e subtema", re.I)
+                has_text=re.compile(r"por tema e subtema", re.I)
             ).first.is_visible()
 
-        # Dispara sequência completa de ativação de Bookmark no Power BI na coordenada exata (px, py)
         page.mouse.move(px, py)
         page.wait_for_timeout(300)
 
-        # Tentativa 1: Clique simples + pausa
         page.mouse.click(px, py)
         page.wait_for_timeout(2200)
 
-        # Tentativa 2: Ctrl + Clique (padrão de ativação de botões/marcadores no Power BI)
         if not mudou_para_tabela():
             page.keyboard.down("Control")
             page.mouse.click(px, py)
             page.keyboard.up("Control")
             page.wait_for_timeout(2200)
 
-        # Tentativa 3: Disparo direto de PointerEvent + MouseEvent no elemento exato sob (px, py)
         if not mudou_para_tabela():
             page.evaluate("""([x, y]) => {
                 const el = document.elementFromPoint(x, y);
@@ -671,25 +667,25 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
             }""", [px, py])
             page.wait_for_timeout(2500)
 
-        # 2. Localiza a matriz "Qtd e % de demandas NIP por tema e subtema" e ordena pela coluna "%"
+        # 2. Localiza a matriz pelo trecho fixo "por tema e subtema" (independe do nome da operadora no título)
         visual_tabela = page.locator(
             "div.visualContainer:visible",
-            has_text=re.compile(r"Qtd e % de demandas NIP por tema e subtema", re.I)
+            has_text=re.compile(r"por tema e subtema", re.I)
         ).first
 
         if visual_tabela.is_visible():
-            cab_pct = visual_tabela.locator(
-                "div.columnHeaders [role='columnheader'], div.pivotTableCellWrap",
-                has_text=re.compile(r"^\s*%\s*$")
-            ).first
+            # Clica no cabeçalho da coluna "%" para ordenar do maior para o menor
+            cab_pct = visual_tabela.locator("div.pivotTableCellWrap, [role='columnheader']", has_text=re.compile(r"^\s*%\s*$")).first
             if cab_pct.is_visible():
                 cab_pct.click()
             else:
                 box_v = visual_tabela.bounding_box()
                 if box_v:
-                    page.mouse.click(box_v["x"] + box_v["width"] - 26, box_v["y"] + 36)
+                    # Clica no canto superior direito onde fica o cabeçalho "%" (abaixo do título da matriz)
+                    page.mouse.click(box_v["x"] + box_v["width"] - 24, box_v["y"] + 46)
             page.wait_for_timeout(2500)
 
+            # Tira o print recortado exclusivamente dessa matriz
             visual_tabela.screenshot(path=caminho_extra)
         else:
             page.screenshot(path=caminho_extra, full_page=True)
