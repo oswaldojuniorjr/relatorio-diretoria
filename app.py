@@ -2126,7 +2126,7 @@ def extrair_metricas_executivo(resultados_finais):
                         maior_qtd = qtd_f
                         melhor_faixa = nome_f
                         pct_melhor = pct_f
-                    if any(prefixo in nome_f for prefixo in ("60-69", "70-79", "80+")):
+                    if any(prefixo in nome_f for prefixo in ("60-79", "80+")):
                         soma_60_mais += qtd_f
 
                 metricas["faixa_top"] = f"{melhor_faixa} ({pct_melhor:.1f}%)"
