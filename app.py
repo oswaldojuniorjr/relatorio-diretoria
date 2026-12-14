@@ -225,8 +225,8 @@ CATALOGO_RELATORIO = [
         "config": {
             # Mapeia o rótulo do período para a respectiva URL do arquivo .zip
             "fontes_zip": [
-                {"periodo": "4T2025", "url": URL_CONTABIL_2025},
-                {"periodo": "3T2026", "url": URL_CONTABIL_2026},
+                {"periodo": "4T2025", "url": URL_CONTABEIS_2025},
+                {"periodo": "3T2026", "url": URL_CONTABEIS_2026},
             ],
             # Estrutura flexível de contas (CD_CONTA_CONTABIL) cujo VL_SALDO_FINAL será somado.
             # Para incluir novas contas no futuro, basta adicionar outro dicionário nesta lista.
