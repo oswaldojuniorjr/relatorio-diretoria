@@ -1500,7 +1500,6 @@ def gerar_pdf_executivo_diretoria(resultados_finais, termo_op, periodo_str):
     saida_exec = pdf_exec.output()
     return bytes(saida_exec) if isinstance(saida_exec, (bytes, bytearray)) else saida_exec.encode("latin-1")
 
-
 # ==============================================================================
 # BLOCO 7: ORQUESTRADOR PRINCIPAL E GERAÇÃO DO PDF FINAL
 # ==============================================================================
@@ -1526,9 +1525,8 @@ if st.button("Gerar Relatório", type="primary"):
             with tempfile.TemporaryDirectory() as pasta_temp:
                 resultados_finais = []
                 total_etapas = len(itens_selecionados)
-                precisa_navegador = (
-                    modo_saida != "Só Relatório Executivo"
-                    and any(it["tipo"] in ("powerbi", "site_print") for it in itens_selecionados)
+                precisa_navegador = any(
+                    it["tipo"] in ("powerbi", "site_print") for it in itens_selecionados
                 )
 
                 playwright_ctx = sync_playwright().start() if precisa_navegador else None
@@ -1548,16 +1546,10 @@ if st.button("Gerar Relatório", type="primary"):
                         tipo = item["tipo"]
 
                         if tipo == "powerbi":
-                            if modo_saida == "Só Relatório Executivo":
-                                barra_progresso.progress((idx + 1) / total_etapas)
-                                continue
                             res = executar_motor_powerbi(
                                 page, item, termo, plano_datas, usar_periodo_padrao, pasta_temp, estado_nav
                             )
                         elif tipo == "site_print":
-                            if modo_saida == "Só Relatório Executivo":
-                                barra_progresso.progress((idx + 1) / total_etapas)
-                                continue
                             res = executar_motor_site(page, item, termo, pasta_temp, estado_nav)
                         elif tipo == "pdf_texto":
                             res = executar_motor_pdf_texto(item, termo)
@@ -1570,7 +1562,11 @@ if st.button("Gerar Relatório", type="primary"):
                         else:
                             raise ValueError(f"Tipo de bloco desconhecido no catálogo: {tipo}")
 
-                        resultados_finais.extend(res)
+                        if isinstance(res, list):
+                            resultados_finais.extend(res)
+                        else:
+                            resultados_finais.append(res)
+
                         barra_progresso.progress((idx + 1) / total_etapas)
                 finally:
                     if browser:
@@ -1631,4 +1627,3 @@ if prontos:
                 use_container_width=True,
                 key="dl_pdf_executivo",
             )
-
