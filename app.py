@@ -2438,14 +2438,14 @@ if st.button("Gerar Relatório", type="primary"):
                     "pdf_executivo": pdf_exec_bytes,
                 }
 
-            barra_progresso.empty()
-            status_text.empty()
+            _ = barra_progresso.empty()
+            _ = status_text.empty()
             st.success("Relatório(s) pronto(s) para download!")
 
         except Exception as e:
             import traceback
-            barra_progresso.empty()
-            status_text.empty()
+            _ = barra_progresso.empty()
+            _ = status_text.empty()
             st.error(f"Erro durante a geração do relatório: {e}")
             st.code(traceback.format_exc())
       
