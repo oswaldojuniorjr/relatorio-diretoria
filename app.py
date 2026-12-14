@@ -2358,101 +2358,99 @@ if st.button("Gerar Relatório", type="primary"):
     else:
         termo = registro.strip()
         plano_datas = gerar_plano_datas(mes_ini, ano_ini, mes_fim, ano_fim)
-        progresso_box = st.empty()
-        with progresso_box.container():
-            status_text = st.empty()
-            barra_progresso = st.progress(0)
 
         try:
-            with tempfile.TemporaryDirectory() as pasta_temp:
-                resultados_finais = []
-                total_etapas = len(itens_selecionados)
-                precisa_navegador = any(
-                    it["tipo"] in ("powerbi", "site_print") for it in itens_selecionados
-                )
+            # Usa st.status nativo do Streamlit: evita placeholders .empty() que imprimem "None"
+            with st.status("Iniciando geração do relatório...", expanded=True) as status_box:
+                with tempfile.TemporaryDirectory() as pasta_temp:
+                    resultados_finais = []
+                    total_etapas = len(itens_selecionados)
+                    precisa_navegador = any(
+                        it["tipo"] in ("powerbi", "site_print") for it in itens_selecionados
+                    )
 
-                playwright_ctx = sync_playwright().start() if precisa_navegador else None
-                browser = None
-                page = None
+                    playwright_ctx = sync_playwright().start() if precisa_navegador else None
+                    browser = None
+                    page = None
 
-                try:
-                    if precisa_navegador:
-                        browser = playwright_ctx.chromium.launch(headless=True)
-                        context = browser.new_context(viewport={"width": 1366, "height": 768}, locale="pt-BR")
-                        page = context.new_page()
+                    try:
+                        if precisa_navegador:
+                            browser = playwright_ctx.chromium.launch(headless=True)
+                            context = browser.new_context(viewport={"width": 1366, "height": 768}, locale="pt-BR")
+                            page = context.new_page()
 
-                    estado_nav = {"url_atual": None, "pagina_atual": 1}
+                        estado_nav = {"url_atual": None, "pagina_atual": 1}
 
-                    for idx, item in enumerate(itens_selecionados):
-                        status_text.info(f"Processando ({idx + 1}/{total_etapas}): {item['nome_menu']}...")
-                        tipo = item["tipo"]
-
-                        if tipo == "powerbi":
-                            res = executar_motor_powerbi(
-                                page, item, termo, plano_datas, usar_periodo_padrao, pasta_temp, estado_nav
+                        for idx, item in enumerate(itens_selecionados):
+                            status_box.update(
+                                label=f"Processando ({idx + 1}/{total_etapas}): {item['nome_menu']}...",
+                                state="running",
                             )
-                        elif tipo == "site_print":
-                            res = executar_motor_site(page, item, termo, pasta_temp, estado_nav)
-                        elif tipo == "pdf_texto":
-                            res = executar_motor_pdf_texto(item, termo)
-                        elif tipo == "tabela_dados":
-                            res = executar_motor_tabela_dados(item, termo)
-                        elif tipo == "pdf_tabela":
-                            res = executar_motor_pdf_tabela(item)
-                        elif tipo == "csv_estatisticas_nip":
-                            res = executar_motor_csv_nip(item, termo, plano_datas, usar_periodo_padrao, pasta_temp)
-                        elif tipo == "zip_contabil_ans":
-                            res = executar_motor_zip_contabil(item, termo, pasta_temp)
-                        else:
-                            raise ValueError(f"Tipo de bloco desconhecido no catálogo: {tipo}")
+                            tipo = item["tipo"]
 
-                        # Adiciona os resultados válidos à lista final (ignorando eventuais retornos None)
-                        if isinstance(res, list):
-                            resultados_finais.extend([r for r in res if isinstance(r, dict)])
-                        elif isinstance(res, dict):
-                            resultados_finais.append(res)
+                            if tipo == "powerbi":
+                                res = executar_motor_powerbi(
+                                    page, item, termo, plano_datas, usar_periodo_padrao, pasta_temp, estado_nav
+                                )
+                            elif tipo == "site_print":
+                                res = executar_motor_site(page, item, termo, pasta_temp, estado_nav)
+                            elif tipo == "pdf_texto":
+                                res = executar_motor_pdf_texto(item, termo)
+                            elif tipo == "tabela_dados":
+                                res = executar_motor_tabela_dados(item, termo)
+                            elif tipo == "pdf_tabela":
+                                res = executar_motor_pdf_tabela(item)
+                            elif tipo == "csv_estatisticas_nip":
+                                res = executar_motor_csv_nip(item, termo, plano_datas, usar_periodo_padrao, pasta_temp)
+                            elif tipo == "zip_contabil_ans":
+                                res = executar_motor_zip_contabil(item, termo, pasta_temp)
+                            else:
+                                raise ValueError(f"Tipo de bloco desconhecido no catálogo: {tipo}")
 
-                        barra_progresso.progress((idx + 1) / total_etapas)
-                finally:
-                    if browser:
-                        browser.close()
-                    if playwright_ctx:
-                        playwright_ctx.stop()
+                            # Adiciona os resultados válidos à lista final (ignorando eventuais retornos None)
+                            if isinstance(res, list):
+                                resultados_finais.extend([r for r in res if isinstance(r, dict)])
+                            elif isinstance(res, dict):
+                                resultados_finais.append(res)
+                    finally:
+                        if browser:
+                            browser.close()
+                        if playwright_ctx:
+                            playwright_ctx.stop()
 
-                pdf_bytes = None
-                if modo_saida in ("Gerar os dois", "Só Relatório Completo"):
-                    status_text.info("Montando o documento PDF final...")
-                    pdf = FPDF(orientation="L", unit="mm", format="A4")
-                    pdf.set_auto_page_break(auto=True, margin=15)
-                    for bloco_res in resultados_finais:
-                        renderizar_bloco_no_pdf(pdf, bloco_res)
-                    saida_pdf = pdf.output()
-                    pdf_bytes = bytes(saida_pdf) if isinstance(saida_pdf, (bytes, bytearray)) else saida_pdf.encode("latin-1")
+                    pdf_bytes = None
+                    if modo_saida in ("Gerar os dois", "Só Relatório Completo"):
+                        status_box.update(label="Montando o documento PDF final...", state="running")
+                        pdf = FPDF(orientation="L", unit="mm", format="A4")
+                        pdf.set_auto_page_break(auto=True, margin=15)
+                        for bloco_res in resultados_finais:
+                            renderizar_bloco_no_pdf(pdf, bloco_res)
+                        saida_pdf = pdf.output()
+                        pdf_bytes = (
+                            bytes(saida_pdf)
+                            if isinstance(saida_pdf, (bytes, bytearray))
+                            else saida_pdf.encode("latin-1")
+                        )
 
-                pdf_exec_bytes = None
-                if modo_saida in ("Gerar os dois", "Só Relatório Executivo"):
-                    periodo_exec = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
-                    pdf_exec_bytes = gerar_pdf_executivo_diretoria(resultados_finais, termo, periodo_exec)
+                    pdf_exec_bytes = None
+                    if modo_saida in ("Gerar os dois", "Só Relatório Executivo"):
+                        status_box.update(label="Gerando Relatório Executivo...", state="running")
+                        periodo_exec = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
+                        pdf_exec_bytes = gerar_pdf_executivo_diretoria(resultados_finais, termo, periodo_exec)
 
-                st.session_state["relatorios_prontos"] = {
-                    "termo": termo.replace(" ", "_"),
-                    "pdf_completo": pdf_bytes,
-                    "pdf_executivo": pdf_exec_bytes,
-                }
+                    st.session_state["relatorios_prontos"] = {
+                        "termo": termo.replace(" ", "_"),
+                        "pdf_completo": pdf_bytes,
+                        "pdf_executivo": pdf_exec_bytes,
+                    }
 
-            barra_progresso.empty()
-            status_text.markdown("")
-            progresso_box.markdown("")
-            st.success("Relatório(s) pronto(s) para download!")
+                status_box.update(label="Relatório(s) pronto(s) para download!", state="complete", expanded=False)
 
         except Exception as e:
             import traceback
-            barra_progresso.empty()
-            status_text.markdown("")
-            progresso_box.markdown("")
             st.error(f"Erro durante a geração do relatório: {e}")
             st.code(traceback.format_exc())
-      
+
 prontos = st.session_state.get("relatorios_prontos")
 if prontos:
     col_btn1, col_btn2 = st.columns(2)
@@ -2476,3 +2474,4 @@ if prontos:
                 use_container_width=True,
                 key="dl_pdf_executivo",
             )
+
