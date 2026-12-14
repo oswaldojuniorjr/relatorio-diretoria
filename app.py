@@ -888,16 +888,7 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
         res_extra = executar_captura_extra_pbi(page, cap_extra, item, termo_op, periodo_lido, pasta_temp)
         resultados.append(res_extra)
 
-    resultados = [
-        {
-            "id": item["id"],
-            "formato": "imagem",
-            "titulo": item["titulo_pdf"],
-            "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
-            "conteudo": caminho_img,
-            "resumo_tela": capturar_texto_powerbi(page) if "capturar_texto_powerbi" in globals() else []
-        }
-    ]
+    return resultados
 
 # ------------------------------------------------------------------------------
 # MOTOR 2: PRINT DE SITE EXTERNO
