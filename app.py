@@ -1230,15 +1230,17 @@ def desenhar_kpi_strip_ans(pdf, y_top, kpis):
         pdf.set_fill_color(0, 107, 56)
         pdf.rect(x_cur, y_top, largura, 1.4, "F")
 
-        pdf.set_xy(x_cur + 2, y_top + 2.2)
+        pdf.set_xy(x_cur + 1.5, y_top + 2.2)
         pdf.set_font("Arial", "B", 6.8)
         pdf.set_text_color(42, 92, 65)
-        pdf.cell(largura - 4, 3.8, limpar_texto_pdf(rotulo), align="C")
+        pdf.cell(largura - 3, 3.8, limpar_texto_pdf(rotulo), align="C")
 
-        pdf.set_xy(x_cur + 2, y_top + 6.8)
-        pdf.set_font("Arial", "B", 9.0)
+        val_limpo = limpar_texto_pdf(valor)[:36]
+        tam_fonte = 7.6 if len(val_limpo) > 24 else 9.0
+        pdf.set_xy(x_cur + 1.5, y_top + 6.8)
+        pdf.set_font("Arial", "B", tam_fonte)
         pdf.set_text_color(0, 107, 56)
-        pdf.cell(largura - 4, 5.2, limpar_texto_pdf(valor)[:26], align="C")
+        pdf.cell(largura - 3, 5.2, val_limpo, align="C")
 
         x_cur += largura + gap
 
