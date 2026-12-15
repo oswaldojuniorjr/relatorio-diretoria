@@ -239,7 +239,7 @@ CATALOGO_RELATORIO = [
             "regra_operadora": "padrao_busca_texto",       # Abre slicer 'Operadora:', digita registro e seleciona
             "regra_periodo": "arvore_ano_mes",             # Abre 'Período desejado' e marca os meses
             "params_periodo": {
-                "cliques_selecionar_tudo": 0,              # 0 cliques: 'Selecionar tudo' já vem desmarcado ('Todos')
+                "cliques_selecionar_tudo": 2,              # 0 cliques: 'Selecionar tudo' já vem desmarcado ('Todos')
                 "ano_aberto_padrao": None,                 # Todos os anos vêm recolhidos por padrão
                 "idx_dropdown_periodo": 2,                 # 3º dropdown da barra superior (índice 2)
                 "sempre_marcar_meses": True                # Expande a setinha do ano e marca mês a mês
