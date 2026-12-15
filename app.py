@@ -1555,9 +1555,14 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
     jud_rec_p1 = f"{(jud_p1 / rec_p1 * 100):.2f}%".replace(".", ",") if rec_p1 != 0 else "N/D"
     jud_rec_p2 = f"{(jud_p2 / rec_p2 * 100):.2f}%".replace(".", ",") if rec_p2 != 0 else "N/D"
 
+    jud_assist_p1 = f"{(jud_p1 / assist_p1 * 100):.2f}%".replace(".", ",") if assist_p1 != 0 else "N/D"
+    jud_assist_p2 = f"{(jud_p2 / assist_p2 * 100):.2f}%".replace(".", ",") if assist_p2 != 0 else "N/D"
+
+    # Quadro inferior de indicadores derivados (Multas Administrativas e Despesas Judiciais)
     indicadores_multas = [
         ["Multas / Contraprestacao (466 / 31+321)", multas_rec_p1, multas_rec_p2],
         ["Multas / Desp. Administrativa (466 / 46)", multas_adm_p1, multas_adm_p2],
+        ["Desp. Judiciais / Desp. Assistencial", jud_assist_p1, jud_assist_p2],
     ]
 
     # Monta as linhas da tabela comparativa principal
@@ -1618,8 +1623,8 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
                 f"{formatar_moeda_brl(rec_p2)} ({p2}). Sinistralidade (41): {sinist_p1} ({p1}) vs. {sinist_p2} ({p2}). "
                 f"Multas Adm. (466): {formatar_moeda_brl(multas_p1)} ({multas_rec_p1} da rec. / {multas_adm_p1} da adm. em {p1}) "
                 f"vs. {formatar_moeda_brl(multas_p2)} ({multas_rec_p2} da rec. / {multas_adm_p2} da adm. em {p2}). "
-                f"Desp. Judiciais: {formatar_moeda_brl(jud_p1)} ({jud_rec_p1} da rec. em {p1}) vs. "
-                f"{formatar_moeda_brl(jud_p2)} ({jud_rec_p2} da rec. em {p2})."
+                f"Desp. Judiciais: {formatar_moeda_brl(jud_p1)} ({jud_rec_p1} da rec. / {jud_assist_p1} da assist. em {p1}) vs. "
+                f"{formatar_moeda_brl(jud_p2)} ({jud_rec_p2} da rec. / {jud_assist_p2} da assist. em {p2})."
                 if algum_registro
                 else f"Nenhum lancamento contabil encontrado no DIOPS ({p1}/{p2}) para o REG_ANS {termo_op}."
             ),
@@ -1996,24 +2001,24 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
                 x_t += w_c
             y_r += h_row
 
-        # --- QUADRO DEDICADO: INDICADORES DE MULTAS ADMINISTRATIVAS (CONTA 466) ---
+        # --- QUADRO DEDICADO: INDICADORES DE MULTAS ADMINISTRATIVAS (CONTA 466) E DESPESAS JUDICIAIS ---
         ind_multas = conteudo.get("indicadores_multas", [])
         if ind_multas:
-            y_m = y_r + 5.0
-            # Faixa de subtítulo do quadro de multas (155 mm de largura)
+            y_m = y_r + 3.5
+            # Faixa de subtítulo do quadro de indicadores derivados (155 mm de largura)
             pdf.set_fill_color(238, 246, 241)
-            pdf.rect(10, y_m, 155.0, 6.0, "F")
+            pdf.rect(10, y_m, 155.0, 5.6, "F")
             pdf.set_fill_color(0, 107, 56)
-            pdf.rect(10, y_m, 2.0, 6.0, "F")
+            pdf.rect(10, y_m, 2.0, 5.6, "F")
 
-            pdf.set_xy(14, y_m + 0.6)
-            pdf.set_font("Arial", "B", 8.2)
+            pdf.set_xy(14, y_m + 0.5)
+            pdf.set_font("Arial", "B", 8.0)
             pdf.set_text_color(0, 107, 56)
-            pdf.cell(150, 4.8, "Indicadores de Multas Administrativas (Conta 466)")
+            pdf.cell(150, 4.6, "Indicadores de Multas Administrativas e Despesas Judiciais")
 
-            y_mt = y_m + 7.2
+            y_mt = y_m + 6.6
             larguras_m = [95.0, 30.0, 30.0]
-            h_row_m = 7.2
+            h_row_m = 6.4
             cabs_m = ["Indicador Contabil", p1_lbl, p2_lbl]
 
             pdf.set_fill_color(0, 107, 56)
