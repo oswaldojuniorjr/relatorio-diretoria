@@ -266,7 +266,7 @@ CATALOGO_RELATORIO = [
             "caminho_arquivo": "dados/Teste_Relatorio.xlsx",  # Arquivo carregado na pasta dados/
             "aba_excel": 0,                                   # Primeira aba do Excel
             "coluna_operadora": "OPERADORA",                  # Coluna com o registro ANS
-            "coluna_competencia": "COMPETENCIAS",             # Coluna com o ano (AAAA)
+            "coluna_competencia": "COMPETENCIA",             # Coluna com o ano (AAAA)
             "ano_alvo": "2025",                               # Competência a ser somada
             "colunas_soma": ["TesteA", "TesteB"],             # Colunas numéricas para somatório
         }
