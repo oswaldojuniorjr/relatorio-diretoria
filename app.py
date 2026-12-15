@@ -264,7 +264,7 @@ CATALOGO_RELATORIO = [
         "tipo": "excel_resumo_anual",
         "nome_menu": "Base Interna (Excel): TesteA e TesteB (2025)",
         "titulo_pdf": "Indicadores Internos - Consolidado 2025 (TesteA e TesteB)",
-        "ativo_por_padrao": True,
+        "ativo_por_padrao": False,
         "config": {
             "caminho_arquivo": ARQUIVO_LOCAL_1,               # Arquivo carregado na pasta dados/
             "aba_excel": 0,                                   # Primeira aba do Excel
