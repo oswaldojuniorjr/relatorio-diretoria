@@ -240,7 +240,17 @@ CATALOGO_RELATORIO = [
                 {"nome": "Despesa Assistencial", "contas": ["41"], "eh_sinistralidade": True},
                 {"nome": "Despesa Administrativa", "contas": ["46"], "eh_desp_admin": True},
                 {"nome": "Despesa de Comercializacao", "contas": ["43"]},
-                {"nome": "Multas Administrativas", "contas": ["466"], "eh_multas": True},
+                {"nome": "Multas Administrativas", "contas": ["466"], "eh_multas": True, "casas_pct": 2},
+                {
+                    "nome": "Despesas Judiciais",
+                    # Rótulo curto exibido na coluna 'Conta(s)' da tabela PDF
+                    "rotulo_contas": "411...7 + 4413.9.4",
+                    # Critério 1: 9 dígitos começando com 411 e terminando com 7 (^411\d{5}7$)
+                    # Critério 2: 8 dígitos começando com 4413, com 9 no 6º dígito e terminando com 4 (^4413\d9\d4$)
+                    "padroes_regex": [r"^411\d{5}7$", r"^4413\d9\d4$"],
+                    "eh_judiciais": True,
+                    "casas_pct": 2,
+                },
             ]
         }
     },
@@ -1419,7 +1429,7 @@ def gerar_grafico_comparativo_contabil(nomes_rubricas, vals_p1, vals_p2, label_p
     return caminho_png
 
 def ler_saldos_zip_contabil(url_zip, termo_digits, rubricas):
-    """Baixa o .zip em memória, extrai o CSV interno, filtra REG_ANS e soma VL_SALDO_FINAL por conta."""
+    """Baixa o .zip em memória, extrai o CSV interno, filtra REG_ANS e soma VL_SALDO_FINAL por conta ou regex."""
     resp = requests.get(url_zip, timeout=60)
     resp.raise_for_status()
 
@@ -1468,13 +1478,23 @@ def ler_saldos_zip_contabil(url_zip, termo_digits, rubricas):
     )
     df_op["_valor_num"] = pd.to_numeric(df_op["_valor_num"], errors="coerce").fillna(0.0)
 
-    # Soma VL_SALDO_FINAL para cada rubrica declarada no catálogo
+    # Soma VL_SALDO_FINAL para cada rubrica declarada no catálogo (exata e/ou regex)
     for rub in rubricas:
         contas_alvo = {re.sub(r"\D", "", str(c)) for c in rub.get("contas", [])}
-        soma_rub = float(df_op.loc[df_op["_conta_limpa"].isin(contas_alvo), "_valor_num"].sum())
+        padroes = rub.get("padroes_regex", [])
+
+        # Cria máscara booleana única para evitar qualquer dupla contagem na mesma rubrica
+        mask_rub = pd.Series(False, index=df_op.index)
+        if contas_alvo:
+            mask_rub = mask_rub | df_op["_conta_limpa"].isin(contas_alvo)
+        for padrao in padroes:
+            mask_rub = mask_rub | df_op["_conta_limpa"].str.match(padrao, na=False)
+
+        soma_rub = float(df_op.loc[mask_rub, "_valor_num"].sum())
         somas_por_rubrica[rub["nome"]] = soma_rub
 
     return somas_por_rubrica, encontrou_operadora
+
 
 def executar_motor_zip_contabil(item, termo_op, pasta_temp):
     """Processa as fontes .zip contábeis da ANS e monta KPIs, tabelas comparativas e gráfico."""
@@ -1503,6 +1523,7 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
     nome_assist = next((r["nome"] for r in rubricas if r.get("eh_sinistralidade")), None)
     nome_admin = next((r["nome"] for r in rubricas if r.get("eh_desp_admin")), None)
     nome_multas = next((r["nome"] for r in rubricas if r.get("eh_multas")), None)
+    nome_jud = next((r["nome"] for r in rubricas if r.get("eh_judiciais")), None)
 
     rec_p1 = resultados_periodos.get(p1, {}).get(nome_receita, 0.0)
     rec_p2 = resultados_periodos.get(p2, {}).get(nome_receita, 0.0)
@@ -1516,6 +1537,9 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
     multas_p1 = resultados_periodos.get(p1, {}).get(nome_multas, 0.0) if nome_multas else 0.0
     multas_p2 = resultados_periodos.get(p2, {}).get(nome_multas, 0.0) if nome_multas else 0.0
 
+    jud_p1 = resultados_periodos.get(p1, {}).get(nome_jud, 0.0) if nome_jud else 0.0
+    jud_p2 = resultados_periodos.get(p2, {}).get(nome_jud, 0.0) if nome_jud else 0.0
+
     # Sinistralidade assistencial (1 casa decimal)
     sinist_p1 = f"{(assist_p1 / rec_p1 * 100):.1f}%".replace(".", ",") if rec_p1 != 0 else "N/D"
     sinist_p2 = f"{(assist_p2 / rec_p2 * 100):.1f}%".replace(".", ",") if rec_p2 != 0 else "N/D"
@@ -1526,6 +1550,10 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
 
     multas_adm_p1 = f"{(multas_p1 / admin_p1 * 100):.2f}%".replace(".", ",") if admin_p1 != 0 else "N/D"
     multas_adm_p2 = f"{(multas_p2 / admin_p2 * 100):.2f}%".replace(".", ",") if admin_p2 != 0 else "N/D"
+
+    # Percentuais das Despesas Judiciais sobre Contraprestação (2 casas decimais)
+    jud_rec_p1 = f"{(jud_p1 / rec_p1 * 100):.2f}%".replace(".", ",") if rec_p1 != 0 else "N/D"
+    jud_rec_p2 = f"{(jud_p2 / rec_p2 * 100):.2f}%".replace(".", ",") if rec_p2 != 0 else "N/D"
 
     indicadores_multas = [
         ["Multas / Contraprestacao (466 / 31+321)", multas_rec_p1, multas_rec_p2],
@@ -1538,12 +1566,13 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
 
     for rub in rubricas:
         r_nome = rub["nome"]
-        contas_txt = " + ".join(str(c) for c in rub.get("contas", []))
+        # Usa 'rotulo_contas' se definido (ex: regras regex) ou concatena as contas exatas
+        contas_txt = rub.get("rotulo_contas") or " + ".join(str(c) for c in rub.get("contas", []))
         v1 = resultados_periodos.get(p1, {}).get(r_nome, 0.0)
         v2 = resultados_periodos.get(p2, {}).get(r_nome, 0.0)
 
-        # Usa 2 casas decimais para Multas Administrativas e 1 casa para os demais grupos
-        casas = 2 if rub.get("eh_multas") else 1
+        # Usa 2 casas decimais para Multas/Judiciais e 1 casa para os demais grupos
+        casas = rub.get("casas_pct", 2 if (rub.get("eh_multas") or rub.get("eh_judiciais")) else 1)
         pct1 = f"{(v1 / rec_p1 * 100):.{casas}f}%".replace(".", ",") if rec_p1 != 0 else "-"
         pct2 = f"{(v2 / rec_p2 * 100):.{casas}f}%".replace(".", ",") if rec_p2 != 0 else "-"
 
@@ -1587,13 +1616,16 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
             "resumo_executivo": (
                 f"Contraprestacao (31+321): {formatar_moeda_brl(rec_p1)} ({p1}) e "
                 f"{formatar_moeda_brl(rec_p2)} ({p2}). Sinistralidade (41): {sinist_p1} ({p1}) vs. {sinist_p2} ({p2}). "
-                f"Multas Adm. (466): {formatar_moeda_brl(multas_p1)} ({multas_rec_p1} da receita / {multas_adm_p1} da desp. adm. em {p1}) "
-                f"vs. {formatar_moeda_brl(multas_p2)} ({multas_rec_p2} da receita / {multas_adm_p2} da desp. adm. em {p2})."
+                f"Multas Adm. (466): {formatar_moeda_brl(multas_p1)} ({multas_rec_p1} da rec. / {multas_adm_p1} da adm. em {p1}) "
+                f"vs. {formatar_moeda_brl(multas_p2)} ({multas_rec_p2} da rec. / {multas_adm_p2} da adm. em {p2}). "
+                f"Desp. Judiciais: {formatar_moeda_brl(jud_p1)} ({jud_rec_p1} da rec. em {p1}) vs. "
+                f"{formatar_moeda_brl(jud_p2)} ({jud_rec_p2} da rec. em {p2})."
                 if algum_registro
                 else f"Nenhum lancamento contabil encontrado no DIOPS ({p1}/{p2}) para o REG_ANS {termo_op}."
             ),
         },
     }
+
 
 # ==============================================================================
 # BLOCO 6: RENDERIZADOR UNIVERSAL DE PDF (IMAGENS, TEXTOS, TABELAS E BOLETINS)
@@ -1916,12 +1948,12 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         pdf.set_text_color(0, 107, 56)
         pdf.cell(270, 5, "Composicao Contabil por Rubrica (VL_SALDO_FINAL) e Participacao sobre Contraprestacao")
 
-        # Tabela comparativa à esquerda (largura total = 155 mm -> 42 + 14 + 32 + 32 + 17.5 + 17.5)
+        # Tabela comparativa à esquerda (largura total = 155 mm -> 38 + 22 + 30 + 30 + 17.5 + 17.5)
         y_tab = y_sec + 8.5
         colunas = conteudo.get("colunas", [])
         linhas = conteudo.get("linhas", [])
-        larguras_col = [42.0, 14.0, 32.0, 32.0, 17.5, 17.5]
-        h_row = 7.6
+        larguras_col = [38.0, 22.0, 30.0, 30.0, 17.5, 17.5]
+        h_row = 6.8
 
         pdf.set_fill_color(0, 107, 56)
         pdf.set_draw_color(182, 214, 196)
@@ -2012,14 +2044,15 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             y_r = y_mr
 
         # Nota metodológica discreta abaixo dos quadros
-        pdf.set_xy(10, y_r + 3.0)
-        pdf.set_font("Arial", "I", 7.2)
+        pdf.set_xy(10, y_r + 2.5)
+        pdf.set_font("Arial", "I", 7.0)
         pdf.set_text_color(80, 95, 87)
         pdf.multi_cell(
             155,
-            3.8,
+            3.6,
             "Nota: Valores acumulados extraidos da variavel VL_SALDO_FINAL (DIOPS/ANS). "
-            "A conta 466 (Multas Administrativas) integra o grupo 46 (Despesa Administrativa).",
+            "Multas Adm. (466) integram o grupo 46. Desp. Judiciais somam contas de 9 digitos "
+            "(411...7) e 8 digitos (4413_9_4).",
         )
 
         # Gráfico comparativo à direita (x = 168 mm até 287 mm -> 119 mm de largura)
