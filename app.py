@@ -1363,8 +1363,9 @@ def gerar_grafico_comparativo_contabil(nomes_rubricas, vals_p1, vals_p2, label_p
 
     # Proporção ajustada ao quadro direito do PDF (119 mm x 135 mm) para máxima nitidez
     fig, ax = plt.subplots(figsize=(6.0, 5.2), dpi=200)
-    fig.patch.set_facecolor("#F7FBF8")
-    ax.set_facecolor("#F7FBF8")
+    # Fundo Azul Neve (#F4F9FB) alinhado ao padrão visual azul petróleo
+    fig.patch.set_facecolor("#F4F9FB")
+    ax.set_facecolor("#F4F9FB")
 
     # Quebra nomes longos em 2 linhas para ganhar espaço horizontal para as barras
     nomes_formatados = [
@@ -1375,12 +1376,12 @@ def gerar_grafico_comparativo_contabil(nomes_rubricas, vals_p1, vals_p2, label_p
     y = np.arange(len(nomes_formatados))
     altura_barra = 0.36
 
-    # Barras do 1º período (Verde Escuro ANS) e do 2º período (Verde Médio ANS)
-    barras_1 = ax.barh(y - altura_barra / 2, vals_p1, height=altura_barra, color="#006B38", label=label_p1)
-    barras_2 = ax.barh(y + altura_barra / 2, vals_p2, height=altura_barra, color="#4CAF7D", label=label_p2)
+    # Barras do 1º período (Azul Petróleo Escuro #0F5C75) e do 2º período (Azul Petróleo Médio #3B8BA5)
+    barras_1 = ax.barh(y - altura_barra / 2, vals_p1, height=altura_barra, color="#0F5C75", label=label_p1)
+    barras_2 = ax.barh(y + altura_barra / 2, vals_p2, height=altura_barra, color="#3B8BA5", label=label_p2)
 
     ax.set_yticks(y)
-    ax.set_yticklabels(nomes_formatados, fontsize=9.5, fontweight="bold", color="#1F3328")
+    ax.set_yticklabels(nomes_formatados, fontsize=9.5, fontweight="bold", color="#163642")
     ax.invert_yaxis()  # Mantém a primeira rubrica (Contraprestação) no topo
 
     todos_vals = [abs(v) for v in (vals_p1 + vals_p2)]
@@ -1395,12 +1396,12 @@ def gerar_grafico_comparativo_contabil(nomes_rubricas, vals_p1, vals_p2, label_p
     ax.xaxis.set_visible(False)
     for spine in ("top", "right", "bottom"):
         ax.spines[spine].set_visible(False)
-    ax.spines["left"].set_color("#B6D6C4")
+    ax.spines["left"].set_color("#B8D4DE")
     ax.spines["left"].set_linewidth(1.0)
     ax.tick_params(axis="y", length=0, pad=6)
 
-    # Valores abreviados com fonte maior e mais legível na ponta de cada barra
-    for barras, cor_txt in [(barras_1, "#004D28"), (barras_2, "#1E5E3E")]:
+    # Valores abreviados em tons de azul escuro na ponta de cada barra
+    for barras, cor_txt in [(barras_1, "#0B4356"), (barras_2, "#225B6E")]:
         for barra in barras:
             largura = barra.get_width()
             deslocamento = max_v * 0.025 if largura >= 0 else -(max_v * 0.025)
@@ -1421,10 +1422,10 @@ def gerar_grafico_comparativo_contabil(nomes_rubricas, vals_p1, vals_p2, label_p
         loc="left",
         fontsize=10.5,
         fontweight="bold",
-        color="#006B38",
+        color="#0F5C75",
         pad=12,
     )
-    ax.legend(loc="lower right", frameon=True, facecolor="#FFFFFF", edgecolor="#B6D6C4", fontsize=9.0)
+    ax.legend(loc="lower right", frameon=True, facecolor="#FFFFFF", edgecolor="#B8D4DE", fontsize=9.0)
 
     plt.tight_layout()
     plt.savefig(caminho_png, dpi=200, facecolor=fig.get_facecolor())
@@ -1923,7 +1924,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             caminho_grafico=conteudo.get("grafico_classif"),
         )
 
-     # --- 5. RENDERIZAÇÃO DE DEMONSTRAÇÕES CONTÁBEIS DIOPS (BOLETIM VERDE ANS) ---
+    # --- 5. RENDERIZAÇÃO DE DEMONSTRAÇÕES CONTÁBEIS DIOPS (BOLETIM AZUL PETRÓLEO) ---
     elif formato == "contabil_diops":
         p1_lbl = conteudo.get("periodo_1", "4T2025")
         p2_lbl = conteudo.get("periodo_2", "3T2026")
@@ -1939,20 +1940,20 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         if not conteudo.get("tem_dados"):
             pdf.set_xy(10, 48)
             pdf.set_font("Arial", "I", 10)
-            pdf.set_text_color(80, 90, 85)
+            pdf.set_text_color(75, 92, 100)
             pdf.cell(277, 10, "Nenhum registro contabil encontrado para o REG_ANS informado nos arquivos DIOPS.")
             return
 
-        # Faixa de título da seção principal
+        # Faixa de título da seção principal (Azul Gelo Suave + Filete Azul Petróleo)
         y_sec = 43.0
-        pdf.set_fill_color(238, 246, 241)
+        pdf.set_fill_color(235, 244, 247)
         pdf.rect(10, y_sec, 277, 6.5, "F")
-        pdf.set_fill_color(0, 107, 56)
+        pdf.set_fill_color(15, 92, 117)
         pdf.rect(10, y_sec, 2.0, 6.5, "F")
 
         pdf.set_xy(14, y_sec + 0.7)
         pdf.set_font("Arial", "B", 9.2)
-        pdf.set_text_color(0, 107, 56)
+        pdf.set_text_color(15, 92, 117)
         pdf.cell(270, 5, "Composicao Contabil por Rubrica (VL_SALDO_FINAL) e Participacao sobre Contraprestacao")
 
         # Tabela comparativa à esquerda (largura total = 155 mm -> 38 + 22 + 30 + 30 + 17.5 + 17.5)
@@ -1962,8 +1963,9 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         larguras_col = [38.0, 22.0, 30.0, 30.0, 17.5, 17.5]
         h_row = 6.8
 
-        pdf.set_fill_color(0, 107, 56)
-        pdf.set_draw_color(182, 214, 196)
+        # Cabeçalho da tabela principal em Azul Petróleo
+        pdf.set_fill_color(15, 92, 117)
+        pdf.set_draw_color(184, 212, 222)
         pdf.set_text_color(255, 255, 255)
         pdf.set_font("Arial", "B", 6.8)
 
@@ -1977,18 +1979,18 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
 
         y_r = y_tab + h_row
         for r_idx, row in enumerate(linhas):
-            # Destaca a primeira linha (Contraprestação) em verde suave
+            # Destaca a primeira linha (Contraprestação) em Azul Claro Destaque
             if r_idx == 0:
-                pdf.set_fill_color(218, 238, 226)
+                pdf.set_fill_color(212, 232, 239)
                 pdf.set_font("Arial", "B", 7.4)
-                pdf.set_text_color(0, 82, 43)
+                pdf.set_text_color(11, 67, 86)
             else:
                 if r_idx % 2 == 1:
-                    pdf.set_fill_color(246, 250, 247)
+                    pdf.set_fill_color(244, 249, 251)  # Zebra Azul Neve
                 else:
                     pdf.set_fill_color(255, 255, 255)
                 pdf.set_font("Arial", "", 7.3)
-                pdf.set_text_color(35, 45, 40)
+                pdf.set_text_color(28, 46, 54)
 
             x_t = 10.0
             for idx_c, (val_c, w_c) in enumerate(zip(row, larguras_col)):
@@ -2003,19 +2005,19 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
                 x_t += w_c
             y_r += h_row
 
-        # --- QUADRO DEDICADO: INDICADORES DE MULTAS ADMINISTRATIVAS (CONTA 466) E DESPESAS JUDICIAIS ---
+        # --- QUADRO DEDICADO: INDICADORES DE MULTAS E DESPESAS JUDICIAIS ---
         ind_multas = conteudo.get("indicadores_multas", [])
         if ind_multas:
             y_m = y_r + 3.5
-            # Faixa de subtítulo do quadro de indicadores derivados (155 mm de largura)
-            pdf.set_fill_color(238, 246, 241)
+            # Faixa de subtítulo do quadro de indicadores derivados (Azul Gelo Suave + Filete Azul Petróleo)
+            pdf.set_fill_color(235, 244, 247)
             pdf.rect(10, y_m, 155.0, 5.6, "F")
-            pdf.set_fill_color(0, 107, 56)
+            pdf.set_fill_color(15, 92, 117)
             pdf.rect(10, y_m, 2.0, 5.6, "F")
 
             pdf.set_xy(14, y_m + 0.5)
             pdf.set_font("Arial", "B", 8.0)
-            pdf.set_text_color(0, 107, 56)
+            pdf.set_text_color(15, 92, 117)
             pdf.cell(150, 4.6, "Indicadores de Multas Administrativas e Despesas Judiciais")
 
             y_mt = y_m + 6.6
@@ -2023,8 +2025,9 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             h_row_m = 6.4
             cabs_m = ["Indicador Contabil", p1_lbl, p2_lbl]
 
-            pdf.set_fill_color(0, 107, 56)
-            pdf.set_draw_color(182, 214, 196)
+            # Cabeçalho da tabela inferior em Azul Petróleo
+            pdf.set_fill_color(15, 92, 117)
+            pdf.set_draw_color(184, 212, 222)
             pdf.set_text_color(255, 255, 255)
             pdf.set_font("Arial", "B", 7.0)
 
@@ -2037,9 +2040,9 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
 
             y_mr = y_mt + h_row_m
             for idx_m, row_m in enumerate(ind_multas):
-                pdf.set_fill_color(246, 250, 247) if idx_m % 2 == 0 else pdf.set_fill_color(255, 255, 255)
+                pdf.set_fill_color(244, 249, 251) if idx_m % 2 == 0 else pdf.set_fill_color(255, 255, 255)
                 pdf.set_font("Arial", "B", 7.3)
-                pdf.set_text_color(35, 45, 40)
+                pdf.set_text_color(28, 46, 54)
 
                 x_t = 10.0
                 for idx_c, (val_c, w_c) in enumerate(zip(row_m, larguras_m)):
@@ -2053,7 +2056,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         # Nota metodológica discreta abaixo dos quadros
         pdf.set_xy(10, y_r + 2.5)
         pdf.set_font("Arial", "I", 7.0)
-        pdf.set_text_color(80, 95, 87)
+        pdf.set_text_color(75, 92, 100)
         pdf.multi_cell(
             155,
             3.6,
@@ -2072,6 +2075,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             w_mm = w_px * escala
             x_g = 168.0 + (119.0 - w_mm) / 2.0
             _ = pdf.image(caminho_graf, x=x_g, y=y_tab, w=w_mm)
+
 
 # ==============================================================================
 # BLOCO 8: RELATÓRIO EXECUTIVO EM TABELA VERDE ANS (1 LINHA POR PÁGINA/BLOCO)
