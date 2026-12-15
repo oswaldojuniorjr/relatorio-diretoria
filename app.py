@@ -255,6 +255,25 @@ CATALOGO_RELATORIO = [
         }
     },
 
+        # --- ITEM FINAL (TESTE): RESUMO EXCEL PRIVADO (2025) ---
+    {
+        "id": "excel_teste_relatorio",
+        "tipo": "excel_resumo_anual",
+        "nome_menu": "Base Interna (Excel): TesteA e TesteB (2025)",
+        "titulo_pdf": "Indicadores Internos - Consolidado 2025 (TesteA e TesteB)",
+        "ativo_por_padrao": True,
+        "config": {
+            "caminho_arquivo": "dados/Teste_Relatorio.xlsx",  # Arquivo carregado na pasta dados/
+            "aba_excel": 0,                                   # Primeira aba do Excel
+            "coluna_operadora": "OPERADORA",                  # Coluna com o registro ANS
+            "coluna_competencia": "COMPETENCIAS",             # Coluna com o ano (AAAA)
+            "ano_alvo": "2025",                               # Competência a ser somada
+            "colunas_soma": ["TesteA", "TesteB"],             # Colunas numéricas para somatório
+        }
+    },
+
+
+    
     # ==========================================================================
     # MODELOS PRONTOS PARA EXPANSÃO FUTURA (DESCOMENTE E PREENCHA QUANDO QUISER)
     # ==========================================================================
@@ -1636,6 +1655,134 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
     }
 
 
+
+# ------------------------------------------------------------------------------
+# MOTOR 8: RESUMO ANUAL DE PLANILHA EXCEL LOCAL (ESTILO BOLETIM AZUL PETRÓLEO)
+# ------------------------------------------------------------------------------
+def executar_motor_excel_resumo_anual(item, termo_op):
+    """Lê planilha Excel local na pasta dados/, filtra OPERADORA e COMPETENCIAS (AAAA) e soma colunas."""
+    cfg = item["config"]
+    caminho_rel = cfg.get("caminho_arquivo", "dados/Teste_Relatorio.xlsx")
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    caminho_abs = os.path.join(base_dir, caminho_rel)
+
+    ano_alvo = str(cfg.get("ano_alvo", "2025")).strip()
+    col_op = cfg.get("coluna_operadora", "OPERADORA")
+    col_comp = cfg.get("coluna_competencia", "COMPETENCIAS")
+    cols_soma = cfg.get("colunas_soma", ["TesteA", "TesteB"])
+
+    if not os.path.exists(caminho_abs):
+        return {
+            "id": item["id"],
+            "formato": "boletim_excel_simples",
+            "titulo": item["titulo_pdf"],
+            "subtitulo": f"Operadora: {termo_op} | Arquivo nao encontrado: {caminho_rel}",
+            "conteudo": {"tem_dados": False, "mensagem": f"Arquivo '{caminho_rel}' nao localizado no servidor."},
+        }
+
+    # Lê a planilha mantendo strings para evitar perda de zeros à esquerda
+    df = pd.read_excel(caminho_abs, sheet_name=cfg.get("aba_excel", 0), dtype=str)
+
+    # Mapeia nomes de colunas ignorando espaços extras e maiúsculas/minúsculas
+    mapa_cols = {c.strip().upper(): c for c in df.columns}
+    c_op_real = mapa_cols.get(col_op.upper())
+    c_comp_real = mapa_cols.get(col_comp.upper())
+
+    if not (c_op_real and c_comp_real):
+        return {
+            "id": item["id"],
+            "formato": "boletim_excel_simples",
+            "titulo": item["titulo_pdf"],
+            "subtitulo": f"Operadora: {termo_op} | Estrutura de colunas invalida",
+            "conteudo": {
+                "tem_dados": False,
+                "mensagem": f"Colunas '{col_op}' ou '{col_comp}' nao encontradas em {caminho_rel}.",
+            },
+        }
+
+    # 1. Filtra pela operadora (normalizando zeros à esquerda se for código numérico)
+    termo_limpo = termo_op.strip()
+    if termo_limpo.isdigit():
+        reg_norm = df[c_op_real].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.lstrip("0")
+        mask_op = reg_norm == termo_limpo.lstrip("0")
+    else:
+        mask_op = df[c_op_real].fillna("").astype(str).str.contains(termo_limpo, case=False, na=False)
+
+    # 2. Filtra pela competência AAAA (ex: '2025')
+    comp_norm = df[c_comp_real].fillna("").astype(str).str.strip().str.slice(0, 4)
+    df_filtrado = df[mask_op & (comp_norm == ano_alvo)].copy()
+
+    if df_filtrado.empty:
+        return {
+            "id": item["id"],
+            "formato": "boletim_excel_simples",
+            "titulo": item["titulo_pdf"],
+            "subtitulo": f"Operadora: {termo_op} | Competencia: {ano_alvo} | Fonte: {caminho_rel}",
+            "conteudo": {
+                "tem_dados": False,
+                "mensagem": f"Nenhum registro encontrado para a operadora {termo_op} na competencia {ano_alvo}.",
+            },
+        }
+
+    # 3. Converte cada coluna solicitada (TesteA, TesteB) para número e calcula o somatório
+    somas = {}
+    linhas_tabela = []
+    total_geral = 0.0
+
+    for col_desejada in cols_soma:
+        c_real = mapa_cols.get(col_desejada.upper())
+        if c_real:
+            # Converte número tratando tanto padrão americano (1234.56) quanto brasileiro (1.234,56)
+            serie_str = df_filtrado[c_real].fillna("0").astype(str).str.strip()
+            serie_num = pd.to_numeric(serie_str, errors="coerce")
+            if serie_num.isna().all():
+                serie_num = pd.to_numeric(
+                    serie_str.str.replace(".", "", regex=False).str.replace(",", ".", regex=False),
+                    errors="coerce",
+                )
+            valor_soma = float(serie_num.fillna(0.0).sum())
+        else:
+            valor_soma = 0.0
+
+        somas[col_desejada] = valor_soma
+        total_geral += valor_soma
+
+        # Formata o número no padrão brasileiro com 2 casas decimais
+        val_fmt = f"{valor_soma:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        linhas_tabela.append([col_desejada, ano_alvo, str(len(df_filtrado)), val_fmt])
+
+    total_fmt = f"{total_geral:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    linhas_tabela.append(["Total Consolidado (TesteA + TesteB)", ano_alvo, str(len(df_filtrado)), total_fmt])
+
+    val_a_fmt = f"{somas.get('TesteA', 0.0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    val_b_fmt = f"{somas.get('TesteB', 0.0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+    return {
+        "id": item["id"],
+        "formato": "boletim_excel_simples",
+        "titulo": item["titulo_pdf"],
+        "subtitulo": f"Operadora: {termo_op} | Competencia: {ano_alvo} | Fonte: {caminho_rel}",
+        "conteudo": {
+            "tem_dados": True,
+            "ano_alvo": ano_alvo,
+            "qtd_registros": len(df_filtrado),
+            "kpis": [
+                ("COMPETENCIA ANALISADA", ano_alvo),
+                ("REGISTROS FILTRADOS", str(len(df_filtrado))),
+                ("SOMATORIO TESTEA", val_a_fmt),
+                ("SOMATORIO TESTEB", val_b_fmt),
+            ],
+            "colunas": ["Indicador / Coluna", "Competencia", "Qtd. Linhas", "Somatorio"],
+            "linhas": linhas_tabela,
+            "resumo_executivo": (
+                f"Base Interna ({ano_alvo}): {len(df_filtrado)} registro(s) para operadora {termo_op}. "
+                f"Somatorio TesteA: {val_a_fmt} | Somatorio TesteB: {val_b_fmt} | Total: {total_fmt}."
+            ),
+        },
+    }
+
+
+
 # ==============================================================================
 # BLOCO 6: RENDERIZADOR UNIVERSAL DE PDF (IMAGENS, TEXTOS, TABELAS E BOLETINS)
 # ==============================================================================
@@ -2076,6 +2223,87 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             x_g = 168.0 + (119.0 - w_mm) / 2.0
             _ = pdf.image(caminho_graf, x=x_g, y=y_tab, w=w_mm)
 
+    
+    # --- 6. RENDERIZAÇÃO DE BOLETIM EXCEL SIMPLES (AZUL PETRÓLEO) ---
+    elif formato == "boletim_excel_simples":
+        ano_lbl = conteudo.get("ano_alvo", "2025")
+        desenhar_cabecalho_boletim_ans(
+            pdf,
+            titulo,
+            subtitulo,
+            f"BASE INTERNA | {ano_lbl}",
+        )
+
+        if not conteudo.get("tem_dados"):
+            pdf.set_xy(10, 32)
+            pdf.set_font("Arial", "I", 10)
+            pdf.set_text_color(75, 92, 100)
+            pdf.cell(277, 10, limpar_texto_pdf(conteudo.get("mensagem", "Nenhum dado encontrado.")))
+            return
+
+        # Faixa superior com 4 cartões de KPI em Azul Petróleo
+        desenhar_kpi_strip_ans(pdf, y_top=25.5, kpis=conteudo.get("kpis", []))
+
+        # Faixa de título da seção
+        y_sec = 44.0
+        pdf.set_fill_color(235, 244, 247)
+        pdf.rect(10, y_sec, 277, 6.5, "F")
+        pdf.set_fill_color(15, 92, 117)
+        pdf.rect(10, y_sec, 2.0, 6.5, "F")
+
+        pdf.set_xy(14, y_sec + 0.7)
+        pdf.set_font("Arial", "B", 9.2)
+        pdf.set_text_color(15, 92, 117)
+        pdf.cell(270, 5, f"Consolidacao dos Indicadores Internos - Competencia {ano_lbl}")
+
+        # Tabela simples centralizada na largura total da página (277 mm)
+        y_tab = y_sec + 9.0
+        colunas = conteudo.get("colunas", [])
+        linhas = conteudo.get("linhas", [])
+        larguras_col = [117.0, 45.0, 45.0, 70.0]
+        h_row = 8.5
+
+        # Cabeçalho da tabela em Azul Petróleo
+        pdf.set_fill_color(15, 92, 117)
+        pdf.set_draw_color(184, 212, 222)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("Arial", "B", 8.5)
+
+        x_t = 10.0
+        for idx_c, (c_nome, w_c) in enumerate(zip(colunas, larguras_col)):
+            pdf.set_xy(x_t, y_tab)
+            alinhamento = "L" if idx_c == 0 else ("C" if idx_c in (1, 2) else "R")
+            txt_cab = f"  {limpar_texto_pdf(c_nome)}" if idx_c == 0 else (f"{limpar_texto_pdf(c_nome)}  " if alinhamento == "R" else limpar_texto_pdf(c_nome))
+            pdf.cell(w_c, h_row, txt_cab, border=1, align=alinhamento, fill=True)
+            x_t += w_c
+
+        # Linhas de dados + linha de Total destacada
+        y_r = y_tab + h_row
+        for r_idx, row in enumerate(linhas):
+            eh_total = (r_idx == len(linhas) - 1)
+            if eh_total:
+                pdf.set_fill_color(212, 232, 239)
+                pdf.set_font("Arial", "B", 8.5)
+                pdf.set_text_color(11, 67, 86)
+            else:
+                pdf.set_fill_color(244, 249, 251) if r_idx % 2 == 1 else pdf.set_fill_color(255, 255, 255)
+                pdf.set_font("Arial", "", 8.5)
+                pdf.set_text_color(28, 46, 54)
+
+            x_t = 10.0
+            for idx_c, (val_c, w_c) in enumerate(zip(row, larguras_col)):
+                pdf.set_xy(x_t, y_r)
+                alinhamento = "L" if idx_c == 0 else ("C" if idx_c in (1, 2) else "R")
+                txt_val = limpar_texto_pdf(val_c)
+                if idx_c == 0:
+                    txt_val = f"  {txt_val}"
+                elif alinhamento == "R":
+                    txt_val = f"{txt_val}  "
+                pdf.cell(w_c, h_row, txt_val, border=1, align=alinhamento, fill=True)
+                x_t += w_c
+            y_r += h_row
+
+
 
 # ==============================================================================
 # BLOCO 8: RELATÓRIO EXECUTIVO EM TABELA VERDE ANS (1 LINHA POR PÁGINA/BLOCO)
@@ -2244,6 +2472,11 @@ def resumir_linha_tabela(bloco, metricas):
         status = "Base contabil consolidada" if conteudo.get("tem_dados") else "Sem registros"
         return conteudo.get("resumo_executivo", "Demonstracoes contabeis processadas."), status
 
+    if formato == "boletim_excel_simples" and isinstance(conteudo, dict):
+        if conteudo.get("tem_dados"):
+            return conteudo.get("resumo_executivo", "Base interna consolidada."), "Base interna consolidada"
+        return conteudo.get("mensagem", "Sem registros na base interna."), "Sem registros"
+    
     return "Bloco processado na emissao atual.", "Processado"
 
 
@@ -2502,6 +2735,8 @@ def _executar_orquestracao_bloco7(
                     res = executar_motor_csv_nip(item, termo, plano_datas, usar_periodo_padrao, pasta_temp)
                 elif tipo == "zip_contabil_ans":
                     res = executar_motor_zip_contabil(item, termo, pasta_temp)
+                elif tipo == "excel_resumo_anual":
+                    res = executar_motor_excel_resumo_anual(item, termo)
                 else:
                     raise ValueError(f"Tipo de bloco desconhecido no catálogo: {tipo}")
 
