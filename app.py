@@ -69,6 +69,9 @@ URL_NIP_PDA_2026 = "https://dadosabertos.ans.gov.br/FTP/PDA/demandas_dos_consumi
 URL_CONTABEIS_2025 = "https://dadosabertos.ans.gov.br/FTP/PDA/demonstracoes_contabeis/2025/4T2025.zip"
 URL_CONTABEIS_2026 = "https://dadosabertos.ans.gov.br/FTP/PDA/demonstracoes_contabeis/2026/3T2026.zip"
 
+# ARQUIVO LOCAL - CARREGADO NO GITHUB, PASTA DADOS
+ARQUIVO_LOCAL_1 = "dados/Teste_Relatorio.xlsx"
+
 CATALOGO_RELATORIO = [
     # --- ITEM 1: ATIVO E FUNCIONANDO (PAINEL 1 - PÁG. 3) ---
     {
@@ -263,7 +266,7 @@ CATALOGO_RELATORIO = [
         "titulo_pdf": "Indicadores Internos - Consolidado 2025 (TesteA e TesteB)",
         "ativo_por_padrao": True,
         "config": {
-            "caminho_arquivo": "dados/Teste_Relatorio.xlsx",  # Arquivo carregado na pasta dados/
+            "caminho_arquivo": ARQUIVO_LOCAL_1,               # Arquivo carregado na pasta dados/
             "aba_excel": 0,                                   # Primeira aba do Excel
             "coluna_operadora": "OPERADORA",                  # Coluna com o registro ANS
             "coluna_competencia": "COMPETENCIA",              # Coluna com o ano (AAAA)
