@@ -56,6 +56,9 @@ URL_PAINEL_NIP = "https://app.powerbi.com/view?r=eyJrIjoiNTdmZTY1OWEtYmY5ZC00M2N
 # Painel IGR
 URL_PAINEL_IGR = "https://app.powerbi.com/view?r=eyJrIjoiYmJjOTgwYjUtYWU2YS00MTgzLWFmYzMtNjA0MTJhNDdjYWEzIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
 
+# Painel TIR
+URL_PAINEL_TIR = "https://app.powerbi.com/view?r=eyJrIjoiNTEwMjc4MWItNjVlMi00NmI2LWEzMTUtYWY4Njc3YTRmOTk2IiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
+
 # Painel DIOPE
 URL_PAINEL_DIOPE = "https://app.powerbi.com/view?r=eyJrIjoiM2EyNGY3OGItNWZmYy00ZTJkLWI5YjAtMWU3OTFlZWNmNTYxIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
 
@@ -223,7 +226,29 @@ CATALOGO_RELATORIO = [
         }
     },
 
-        # --- ITEM 8: DEMONSTRAÇÕES CONTÁBEIS DIOPS (ARQUIVOS ZIP DADOS ABERTOS ANS) ---
+        # --- NOVO ITEM: PAINEL 4 (TIR) - PÁG. 7 (VISÃO POR OPERADORA) ---
+    {
+        "id": "p4_pag7_tir",
+        "tipo": "powerbi",
+        "nome_menu": "Painel 4 (TIR) - Pág. 7: Visão por Operadora",
+        "titulo_pdf": "Taxa de Intermediacao Resolvida (TIR) - Visao por Operadora",
+        "ativo_por_padrao": True,
+        "config": {
+            "url": URL_PAINEL_TIR,
+            "pagina": 7,                                   # Navega até a página 7 de 8 ("Visão por Operadora")
+            "regra_operadora": "padrao_busca_texto",       # Abre slicer 'Operadora:', digita registro e seleciona
+            "regra_periodo": "arvore_ano_mes",             # Abre 'Período desejado' e marca os meses
+            "params_periodo": {
+                "cliques_selecionar_tudo": 0,              # 0 cliques: 'Selecionar tudo' já vem desmarcado ('Todos')
+                "ano_aberto_padrao": None,                 # Todos os anos vêm recolhidos por padrão
+                "idx_dropdown_periodo": 2,                 # 3º dropdown da barra superior (índice 2)
+                "sempre_marcar_meses": True                # Expande a setinha do ano e marca mês a mês
+            },
+            "filtros_extras": []
+        }
+    },
+    
+        # --- ITEM 9: DEMONSTRAÇÕES CONTÁBEIS DIOPS (ARQUIVOS ZIP DADOS ABERTOS ANS) ---
     {
         "id": "diops_contabil_zip",
         "tipo": "zip_contabil_ans",
