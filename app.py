@@ -1155,27 +1155,29 @@ def montar_tabela_e_grafico_pda(serie_categorica, ordem_fixa, titulo_grafico, ca
             lider_pct = pct
 
     linhas.append(["Total", f"{total_demandas:,}".replace(",", "."), "100,00%"])
-
+    
     if valores_graf and sum(valores_graf) > 0:
         altura_fig = max(2.6, min(4.2, 0.36 * len(labels_graf) + 1.1))
         fig, ax = plt.subplots(figsize=(6.2, altura_fig), dpi=180)
-        fig.patch.set_facecolor("#F7FBF8")
-        ax.set_facecolor("#F7FBF8")
+        # Fundo azul gelo suave alinhado ao cabeçalho do painel Power BI
+        fig.patch.set_facecolor("#F4F9FB")
+        ax.set_facecolor("#F4F9FB")
 
         y_pos = range(len(labels_graf))
         max_v = max(valores_graf)
-        cores = ["#006B38" if v == max_v else "#2E8B57" for v in valores_graf]
+        # Destaca a barra líder em Azul Petróleo Escuro (#0F5C75) e as demais em Azul Médio (#3B8BA5)
+        cores = ["#0F5C75" if v == max_v else "#3B8BA5" for v in valores_graf]
 
         barras = ax.barh(y_pos, valores_graf, color=cores, height=0.62, edgecolor="none")
         ax.set_yticks(list(y_pos))
-        ax.set_yticklabels(labels_graf, fontsize=8.5, color="#1F3328", fontweight="bold")
+        ax.set_yticklabels(labels_graf, fontsize=8.5, color="#163642", fontweight="bold")
         ax.invert_yaxis()
 
         ax.set_xlim(0, max_v * 1.32)
         ax.xaxis.set_visible(False)
         for spine in ("top", "right", "bottom"):
             ax.spines[spine].set_visible(False)
-        ax.spines["left"].set_color("#B6D6C4")
+        ax.spines["left"].set_color("#B8D4DE")
         ax.spines["left"].set_linewidth(0.9)
         ax.tick_params(axis="y", length=0, pad=6)
 
@@ -1189,14 +1191,15 @@ def montar_tabela_e_grafico_pda(serie_categorica, ordem_fixa, titulo_grafico, ca
                 va="center",
                 ha="left",
                 fontsize=8.0,
-                color="#143D29",
+                color="#0B4356",
                 fontweight="bold" if v == max_v else "normal",
             )
 
-        ax.set_title(titulo_grafico, loc="left", fontsize=9.5, fontweight="bold", color="#006B38", pad=8)
+        ax.set_title(titulo_grafico, loc="left", fontsize=9.5, fontweight="bold", color="#0F5C75", pad=8)
         plt.tight_layout()
         plt.savefig(caminho_png, dpi=180, facecolor=fig.get_facecolor())
         plt.close(fig)
+    
     else:
         caminho_png = None
 
@@ -1657,11 +1660,10 @@ def desenhar_cabecalho_pagina(pdf, titulo, subtitulo):
     pdf.ln(3)
     pdf.set_text_color(0, 0, 0)
 
-
 def desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, pagina_tag):
-    """Cabeçalho institucional verde ANS no padrão de boletim informativo."""
+    """Cabeçalho institucional azul petróleo no padrão do painel ANS."""
     pdf.add_page()
-    pdf.set_fill_color(0, 107, 56)
+    pdf.set_fill_color(15, 92, 117)  # Azul Petróleo Escuro (#0F5C75)
     pdf.rect(10, 8, 277, 15, "F")
 
     pdf.set_xy(14, 10)
@@ -1670,51 +1672,51 @@ def desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, pagina_tag):
     pdf.cell(225, 6, limpar_texto_pdf(titulo))
 
     pdf.set_font("Arial", "B", 8.5)
-    pdf.set_text_color(218, 240, 227)
+    pdf.set_text_color(212, 232, 239)  # Azul Claro Destaque
     pdf.cell(44, 6, limpar_texto_pdf(pagina_tag), align="R", ln=True)
 
     pdf.set_xy(14, 16.5)
     pdf.set_font("Arial", "", 8.2)
-    pdf.set_text_color(230, 244, 236)
+    pdf.set_text_color(230, 242, 246)
     pdf.cell(269, 5, limpar_texto_pdf(subtitulo), ln=True)
 
 
 def desenhar_kpi_strip_ans(pdf, y_top, kpis):
-    """Desenha faixa horizontal com 4 cartões de indicadores verde ANS."""
+    """Desenha faixa horizontal com 4 cartões de indicadores em tons de azul institucional."""
     largura, gap, x_cur = 67.0, 3.0, 10.0
     for rotulo, valor in kpis:
-        pdf.set_fill_color(238, 246, 241)
-        pdf.set_draw_color(182, 214, 196)
+        pdf.set_fill_color(235, 244, 247)   # Fundo Azul Gelo Suave
+        pdf.set_draw_color(184, 212, 222)   # Borda Azul Acinzentado
         pdf.rect(x_cur, y_top, largura, 14, "DF")
 
-        pdf.set_fill_color(0, 107, 56)
+        pdf.set_fill_color(15, 92, 117)     # Filete superior Azul Petróleo
         pdf.rect(x_cur, y_top, largura, 1.4, "F")
 
         pdf.set_xy(x_cur + 1.5, y_top + 2.2)
         pdf.set_font("Arial", "B", 6.8)
-        pdf.set_text_color(42, 92, 65)
+        pdf.set_text_color(35, 82, 98)      # Rótulo Azul Ardósia
         pdf.cell(largura - 3, 3.8, limpar_texto_pdf(rotulo), align="C")
 
         val_limpo = limpar_texto_pdf(valor)[:36]
         tam_fonte = 7.6 if len(val_limpo) > 24 else 9.0
         pdf.set_xy(x_cur + 1.5, y_top + 6.8)
         pdf.set_font("Arial", "B", tam_fonte)
-        pdf.set_text_color(0, 107, 56)
+        pdf.set_text_color(15, 92, 117)     # Valor em Azul Petróleo Escuro
         pdf.cell(largura - 3, 5.2, val_limpo, align="C")
 
         x_cur += largura + gap
 
 
 def desenhar_par_tabela_grafico_ans(pdf, y_inicio, altura_bloco, titulo_sec, tabela_dict, caminho_grafico):
-    """Desenha um bloco horizontal: Tabela zebrada verde ANS à esquerda e Gráfico à direita."""
-    pdf.set_fill_color(238, 246, 241)
+    """Desenha um bloco horizontal: Tabela zebrada azul à esquerda e Gráfico à direita."""
+    pdf.set_fill_color(235, 244, 247)   # Faixa Azul Gelo Suave
     pdf.rect(10, y_inicio, 277, 6.2, "F")
-    pdf.set_fill_color(0, 107, 56)
+    pdf.set_fill_color(15, 92, 117)     # Filete lateral Azul Petróleo
     pdf.rect(10, y_inicio, 2.0, 6.2, "F")
 
     pdf.set_xy(14, y_inicio + 0.6)
     pdf.set_font("Arial", "B", 9.0)
-    pdf.set_text_color(0, 107, 56)
+    pdf.set_text_color(15, 92, 117)
     pdf.cell(270, 5, limpar_texto_pdf(titulo_sec))
 
     y_conteudo = y_inicio + 7.8
@@ -1726,8 +1728,9 @@ def desenhar_par_tabela_grafico_ans(pdf, y_inicio, altura_bloco, titulo_sec, tab
     n_rows = max(len(linhas) + 1, 2)
     h_row = min(6.2, max(4.4, altura_util / n_rows))
 
-    pdf.set_fill_color(0, 107, 56)
-    pdf.set_draw_color(182, 214, 196)
+    # Cabeçalho da tabela em Azul Petróleo
+    pdf.set_fill_color(15, 92, 117)
+    pdf.set_draw_color(184, 212, 222)
     pdf.set_text_color(255, 255, 255)
     pdf.set_font("Arial", "B", 7.6)
     x_t = 10.0
@@ -1740,16 +1743,16 @@ def desenhar_par_tabela_grafico_ans(pdf, y_inicio, altura_bloco, titulo_sec, tab
     for r_idx, row in enumerate(linhas):
         eh_total = (r_idx == len(linhas) - 1)
         if eh_total:
-            pdf.set_fill_color(218, 238, 226)
+            pdf.set_fill_color(212, 232, 239)  # Linha Total em Azul Claro Destaque
             pdf.set_font("Arial", "B", 7.6)
-            pdf.set_text_color(0, 82, 43)
+            pdf.set_text_color(11, 67, 86)
         else:
             if r_idx % 2 == 1:
-                pdf.set_fill_color(246, 250, 247)
+                pdf.set_fill_color(244, 249, 251)  # Zebra Azul Neve
             else:
                 pdf.set_fill_color(255, 255, 255)
             pdf.set_font("Arial", "", 7.4)
-            pdf.set_text_color(35, 45, 40)
+            pdf.set_text_color(28, 46, 54)
 
         x_t = 10.0
         for idx_c, (val_c, w_c) in enumerate(zip(row, larguras_col)):
@@ -1769,7 +1772,6 @@ def desenhar_par_tabela_grafico_ans(pdf, y_inicio, altura_bloco, titulo_sec, tab
         w_mm = w_px * escala
         x_g = 136.0 + (151.0 - w_mm) / 2.0
         _ = pdf.image(caminho_grafico, x=x_g, y=y_conteudo, w=w_mm)
-
 
 def renderizar_bloco_no_pdf(pdf, resultado_bloco):
     """
