@@ -2229,6 +2229,14 @@ def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
     # Mantém exclusivamente os anos numéricos (remove 'S/ Inf.') ordenados cronologicamente
     anos_dec_num = sorted([a for a in soma_multa_ano.index.tolist() if str(a).isdigit()], key=int)
 
+    # Monta o texto dinâmico do intervalo de anos da Tabela 2 para o título das páginas
+    if len(anos_dec_num) >= 2:
+        periodo_decisao_txt = f"Ano de Decisao: {anos_dec_num[0]} a {anos_dec_num[-1]}"
+    elif len(anos_dec_num) == 1:
+        periodo_decisao_txt = f"Ano de Decisao: {anos_dec_num[0]}"
+    else:
+        periodo_decisao_txt = "Serie Historica"
+   
     linhas_tab_multas = []
     total_multas_anos = 0.0
     total_pec_anos = 0
@@ -2277,6 +2285,7 @@ def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
         "subtitulo": f"Operadora: {termo_op} | Fonte: Base Interna ANS | Total de Processos: {total_demandas_unicas:,}".replace(",", "."),
         "conteudo": {
             "tem_dados": True,
+            "periodo_decisao": periodo_decisao_txt,
             "kpis": [
                 ("TOTAL DE PROCESSOS", f"{total_demandas_unicas:,}".replace(",", ".")),
                 ("MULTAS PECUNIARIAS (QTD)", f"{total_pecuniarias:,}".replace(",", ".")),
@@ -2857,12 +2866,16 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
 
     # --- 6. RENDERIZAÇÃO DE PROCESSOS SANCIONADORES / MULTAS (2 PÁGINAS AZUL PETRÓLEO) ---
     elif formato == "boletim_multas_local":
+        periodo_dec_lbl = conteudo.get("periodo_decisao", "Serie Historica")
+        titulo_pag1 = f"Processos Sancionadores e Multas ANS - {periodo_dec_lbl}"
+        titulo_pag2 = f"Processos Sancionadores e Multas ANS - {periodo_dec_lbl} (Multas e Evolucao)"
+
         # ======================================================================
         # PÁGINA 1 DE 2: KPIs + MATRIZ 1 (ANO DEMANDA x AUTO) + MATRIZ 2 (PENALIDADES)
         # ======================================================================
         desenhar_cabecalho_boletim_ans(
             pdf,
-            titulo,
+            titulo_pag1,
             subtitulo,
             "Sancionador | Pagina 1 de 2 (Processos e Multas)",
         )
@@ -2904,7 +2917,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         # ======================================================================
         desenhar_cabecalho_boletim_ans(
             pdf,
-            f"{titulo} - Multas e Evolucao",
+            titulo_pag2,
             subtitulo,
             "Sancionador | Pagina 2 de 2 (Processos e Multas)",
         )
