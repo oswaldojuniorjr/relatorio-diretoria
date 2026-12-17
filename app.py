@@ -226,7 +226,7 @@ CATALOGO_RELATORIO = [
         }
     },
 
-        # --- NOVO ITEM: PAINEL 4 (TIR) - PÁG. 7 (VISÃO POR OPERADORA) ---
+        # --- ITEM 8: PAINEL 4 (TIR) - PÁG. 7 (VISÃO POR OPERADORA) ---
     {
         "id": "p4_pag7_tir",
         "tipo": "powerbi",
@@ -272,7 +272,7 @@ CATALOGO_RELATORIO = [
                 {
                     "nome": "Despesas Judiciais",
                     # Rótulo curto exibido na coluna 'Conta(s)' da tabela PDF
-                    "rotulo_contas": "411...7 + 4413.9.4",
+                    "rotulo_contas": "411.....7\n+ 4413.9.4",
                     # Critério 1: 9 dígitos começando com 411 e terminando com 7 (^411\d{5}7$)
                     # Critério 2: 8 dígitos começando com 4413, com 9 no 6º dígito e terminando com 4 (^4413\d9\d4$)
                     "padroes_regex": [r"^411\d{5}7$", r"^4413\d9\d4$"],
@@ -1545,17 +1545,20 @@ def gerar_grafico_indicadores_setor(nomes_ind, op_p1, set_p1, op_p2, set_p2, lab
         color="#0F5C75",
         pad=10,
     )
+
+    # Posiciona a legenda à direita, fora da área do gráfico, para não cobrir nenhuma barra
     ax.legend(
-        loc="lower right",
-        ncol=2,
+        loc="center left",
+        bbox_to_anchor=(1.02, 0.5),
+        ncol=1,
         frameon=True,
         facecolor="#FFFFFF",
         edgecolor="#B8D4DE",
         fontsize=8.0,
     )
 
-    plt.tight_layout()
-    plt.savefig(caminho_png, dpi=200, facecolor=fig.get_facecolor())
+    # Salva com bbox_inches="tight" para incluir a legenda externa sem cortar as bordas
+    plt.savefig(caminho_png, dpi=200, bbox_inches="tight", pad_inches=0.12, facecolor=fig.get_facecolor())
     plt.close(fig)
     return caminho_png
 
@@ -2323,11 +2326,21 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
                 pdf.set_xy(x_t, y_r)
                 alinhamento = "L" if idx_c == 0 else ("C" if idx_c == 1 else "R")
                 txt_val = limpar_texto_pdf(val_c)
-                if idx_c == 0:
-                    txt_val = f" {txt_val}"
-                elif alinhamento == "R":
-                    txt_val = f"{txt_val} "
-                pdf.cell(w_c, h_row, txt_val, border=1, align=alinhamento, fill=True)
+
+                # Se a célula possuir quebra de linha (\n), desenha a borda e renderiza as linhas centralizadas
+                if "\n" in txt_val:
+                    pdf.rect(x_t, y_r, w_c, h_row, "DF")
+                    partes = txt_val.split("\n")
+                    h_sub = (h_row - 1.2) / len(partes)
+                    for p_idx, parte in enumerate(partes):
+                        pdf.set_xy(x_t, y_r + 0.6 + (p_idx * h_sub))
+                        pdf.cell(w_c, h_sub, parte.strip(), border=0, align=alinhamento, fill=False)
+                else:
+                    if idx_c == 0:
+                        txt_val = f" {txt_val}"
+                    elif alinhamento == "R":
+                        txt_val = f"{txt_val} "
+                    pdf.cell(w_c, h_row, txt_val, border=1, align=alinhamento, fill=True)
                 x_t += w_c
             y_r += h_row
 
