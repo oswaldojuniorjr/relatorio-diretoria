@@ -90,6 +90,7 @@ CATALOGO_RELATORIO = [
         "config": {
             "url": URL_PAINEL_NIP,
             "pagina": 3,
+            "modo_rapido": True,
             "regra_operadora": "padrao_busca_texto",
             "regra_periodo": "arvore_ano_mes",
             "params_periodo": {
@@ -112,6 +113,7 @@ CATALOGO_RELATORIO = [
         "config": {
             "url": URL_PAINEL_NIP,
             "pagina": 4,
+            "modo_rapido": True,
             "regra_operadora": "padrao_busca_texto",
             "regra_periodo": "arvore_ano_mes",
             "params_periodo": {
@@ -133,6 +135,7 @@ CATALOGO_RELATORIO = [
         "config": {
             "url": URL_PAINEL_NIP,
             "pagina": 6,
+            "modo_rapido": True,
             "regra_operadora": "padrao_busca_texto",
             "regra_periodo": "arvore_ano_mes",
             "params_periodo": {
@@ -161,6 +164,7 @@ CATALOGO_RELATORIO = [
         "config": {
             "url": URL_PAINEL_DIOPE,
             "pagina": 23,
+            "modo_rapido": True,
             "regra_operadora": "desmarcar_tudo_e_buscar",  
             "regra_periodo": None,                   # Esta página não possui filtro de período
             "filtros_extras": []
@@ -174,7 +178,7 @@ CATALOGO_RELATORIO = [
  #       "tipo": "pdf_tabela",
  #       "nome_menu": "RAG 2025 (PDF) - Tabela 4.15: Demandas de Reclamação (2019-2025)",
  #       "titulo_pdf": "Demandas de Reclamacao Cadastradas - Setor (2019-2025)",
- #       "ativo_por_padrao": True,
+ #       "ativo_por_padrao": False,
  #       "config": {
  #           "url": URL_PDF_1,
  #           "pagina": 125,               # Página do arquivo PDF onde está a Tabela 4.15
@@ -210,6 +214,7 @@ CATALOGO_RELATORIO = [
         "config": {
             "url": URL_PAINEL_IGR,
             "pagina": 7,                                   # Navega até a página 7 de 8 ("Visão por Operadora")
+            "modo_rapido": True,
             "regra_operadora": "padrao_busca_texto",       # Abre slicer 'Operadora', digita registro e seleciona
             "regra_periodo": "arvore_ano_mes",             # Abre 'Período desejado' e marca os meses
             "params_periodo": {
