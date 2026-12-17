@@ -291,7 +291,7 @@ CATALOGO_RELATORIO = [
     {
         "id": "base_local_multas_zip",
         "tipo": "zip_local_multas",
-        "nome_menu": "Base Interna (ZIP): Processos Sancionadores e Multas (Série Histórica)",
+        "nome_menu": "Base Interna (ZIP): Processos Sancionadores e Multas",
         "titulo_pdf": "Processos Sancionadores e Multas ANS - Historico da Operadora",
         "ativo_por_padrao": True,
         "config": {
