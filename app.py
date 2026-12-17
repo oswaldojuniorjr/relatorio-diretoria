@@ -77,7 +77,7 @@ URL_CONTABEIS_2025 = "https://dadosabertos.ans.gov.br/FTP/PDA/demonstracoes_cont
 URL_CONTABEIS_2026 = "https://dadosabertos.ans.gov.br/FTP/PDA/demonstracoes_contabeis/2026/3T2026.zip"
 
 # ARQUIVO LOCAL - CARREGADO NO GITHUB, PASTA DADOS
-ARQUIVO_LOCAL_1 = "dados/Teste_Relatorio.xlsx"
+ARQUIVO_LOCAL_1 = "dados/dados_relatorio_local_csv.zip"
 
 CATALOGO_RELATORIO = [
     # --- ITEM 1: ATIVO E FUNCIONANDO (PAINEL 1 - PÁG. 3) ---
@@ -287,23 +287,27 @@ CATALOGO_RELATORIO = [
         }
     },
 
-        # --- ITEM FINAL (TESTE): RESUMO EXCEL PRIVADO (2025) ---
+     # --- ITEM 10: PROCESSOS SANCIONADORES / MULTAS (BASE LOCAL CSV ZIP) ---
     {
-        "id": "excel_teste_relatorio",
-        "tipo": "excel_resumo_anual",
-        "nome_menu": "Base Interna (Excel): TesteA e TesteB (2025)",
-        "titulo_pdf": "Indicadores Internos - Consolidado 2025 (TesteA e TesteB)",
-        "ativo_por_padrao": False,
+        "id": "base_local_multas_zip",
+        "tipo": "zip_local_multas",
+        "nome_menu": "Base Interna (ZIP): Processos Sancionadores e Multas (Série Histórica)",
+        "titulo_pdf": "Processos Sancionadores e Multas ANS - Historico da Operadora",
+        "ativo_por_padrao": True,
         "config": {
-            "caminho_arquivo": ARQUIVO_LOCAL_1,               # Arquivo carregado na pasta dados/
-            "aba_excel": 0,                                   # Primeira aba do Excel
-            "coluna_operadora": "OPERADORA",                  # Coluna com o registro ANS
-            "coluna_competencia": "COMPETENCIA",              # Coluna com o ano (AAAA)
-            "ano_alvo": "2026",                               # Competência a ser somada
-            "colunas_soma": ["TesteA", "TesteB"],             # Colunas numéricas para somatório
-        }
+            "caminho_arquivo": ARQUIVO_LOCAL_1,
+            "separador": ",",
+            "colunas_necessarias": [
+                "CD_OPERADORA",
+                "NU_DEMANDA",
+                "ANO_DEMANDA",
+                "ANO_AUTO",
+                "DE_TIPO_PENALIDADE",
+                "ANO_DEC",
+                "VL_MULTA",
+            ],
+        },
     },
-
 
     
     # ==========================================================================
@@ -1925,127 +1929,362 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
 
 
 # ------------------------------------------------------------------------------
-# MOTOR 8: RESUMO ANUAL DE PLANILHA EXCEL LOCAL (ESTILO BOLETIM AZUL PETRÓLEO)
+# MOTOR 8: PROCESSOS SANCIONADORES E MULTAS (BASE LOCAL CSV ZIPADA)
 # ------------------------------------------------------------------------------
-def executar_motor_excel_resumo_anual(item, termo_op):
-    """Lê planilha Excel local na pasta dados/, filtra OPERADORA e COMPETENCIAS (AAAA) e soma colunas."""
+
+def _normalizar_ano_sanc(val):
+    """Extrai o ano com 4 dígitos (AAAA) ou retorna 'S/ Inf.' se vazio."""
+    s = re.sub(r"\D", "", str(val or "").strip())
+    return s[:4] if len(s) >= 4 else "S/ Inf."
+
+
+def _montar_matriz_unica_sanc(df, col_linha, col_coluna, col_dem, rotulo_canto):
+    """
+    Cria matriz cruzada com contagem ÚNICA de NU_DEMANDA (nunique),
+    ordenando colunas cronologicamente e incluindo totais por linha e coluna.
+    """
+    if df.empty:
+        return {"colunas": [rotulo_canto, "Total"], "linhas": []}
+
+    # Tabela dinâmica contando demandas únicas (nunique) por célula
+    piv = pd.pivot_table(
+        df,
+        values=col_dem,
+        index=col_linha,
+        columns=col_coluna,
+        aggfunc="nunique",
+        fill_value=0,
+    )
+
+    # Ordena colunas numericamente (ex: 2019, 2020...) deixando 'S/ Inf.' por último
+    cols_ord = sorted(
+        piv.columns.tolist(),
+        key=lambda x: (1, str(x)) if not str(x).isdigit() else (0, int(x)),
+    )
+    piv = piv[cols_ord]
+
+    # Se o índice for ano (ex: ANO_DEMANDA), ordena cronologicamente; senão, ordena pelo maior total
+    if all(str(idx).isdigit() or idx == "S/ Inf." for idx in piv.index):
+        idx_ord = sorted(
+            piv.index.tolist(),
+            key=lambda x: (1, str(x)) if not str(x).isdigit() else (0, int(x)),
+        )
+        piv = piv.loc[idx_ord]
+    else:
+        totais_linha_temp = df.groupby(col_linha)[col_dem].nunique()
+        idx_ord = totais_linha_temp.sort_values(ascending=False).index.tolist()
+        piv = piv.loc[idx_ord]
+
+    # Totais reais únicos por linha, por coluna e geral (evita dupla contagem se uma demanda aparecer em 2 anos)
+    tot_linha = df.groupby(col_linha)[col_dem].nunique().to_dict()
+    tot_coluna = df.groupby(col_coluna)[col_dem].nunique().to_dict()
+    tot_geral = int(df[col_dem].nunique())
+
+    colunas_out = [rotulo_canto] + [str(c) for c in cols_ord] + ["Total"]
+    linhas_out = []
+
+    for idx_val in piv.index:
+        linha = [str(idx_val)]
+        for c in cols_ord:
+            qtd = int(piv.loc[idx_val, c])
+            linha.append(f"{qtd:,}".replace(",", "."))
+        qtd_l = int(tot_linha.get(idx_val, 0))
+        linha.append(f"{qtd_l:,}".replace(",", "."))
+        linhas_out.append(linha)
+
+    # Linha final consolidada de Totais
+    linha_total = ["Total"]
+    for c in cols_ord:
+        qtd_c = int(tot_coluna.get(c, 0))
+        linha_total.append(f"{qtd_c:,}".replace(",", "."))
+    linha_total.append(f"{tot_geral:,}".replace(",", "."))
+    linhas_out.append(linha_total)
+
+    return {"colunas": colunas_out, "linhas": linhas_out}
+
+
+def _gerar_graficos_multas_sanc(anos_dec, qtds_pecuniaria, vals_multa_mi, caminho_linha_png, caminho_barras_png):
+    """Gera os 2 gráficos da Página 2 em DPI 150: Linha (Qtd Pecuniária) e Barras Verticais (R$ Milhões)."""
+    graf_linha_ok = None
+    graf_barras_ok = None
+
+    if not anos_dec:
+        return None, None
+
+    x = np.arange(len(anos_dec))
+
+    # --- GRÁFICO 1: LINHA - EVOLUÇÃO DA QUANTIDADE DE MULTAS PECUNIÁRIAS ---
+    if sum(qtds_pecuniaria) > 0:
+        fig, ax = plt.subplots(figsize=(6.2, 3.6), dpi=150)
+        fig.patch.set_facecolor("#F4F9FB")
+        ax.set_facecolor("#F4F9FB")
+
+        ax.plot(x, qtds_pecuniaria, color="#0F5C75", marker="o", linewidth=2.4, markersize=6.5)
+        ax.fill_between(x, qtds_pecuniaria, color="#3B8BA5", alpha=0.14)
+
+        max_q = max(qtds_pecuniaria)
+        ax.set_ylim(0, max_q * 1.28 if max_q > 0 else 1)
+        ax.set_xticks(x)
+        ax.set_xticklabels(anos_dec, fontsize=8.5, fontweight="bold", color="#163642")
+        ax.yaxis.set_visible(False)
+
+        for spine in ("top", "right", "left"):
+            ax.spines[spine].set_visible(False)
+        ax.spines["bottom"].set_color("#B8D4DE")
+        ax.tick_params(axis="x", length=0, pad=6)
+
+        for xi, yi in zip(x, qtds_pecuniaria):
+            ax.text(
+                xi,
+                yi + (max_q * 0.04),
+                f"{yi:,}".replace(",", "."),
+                ha="center",
+                va="bottom",
+                fontsize=8.2,
+                fontweight="bold",
+                color="#0B4356",
+            )
+
+        ax.set_title(
+            "Evolucao de Multas Pecuniarias (Qtd. Unica por Ano Decisao)",
+            loc="left",
+            fontsize=9.5,
+            fontweight="bold",
+            color="#0F5C75",
+            pad=10,
+        )
+        plt.tight_layout()
+        plt.savefig(caminho_linha_png, dpi=150, facecolor=fig.get_facecolor())
+        plt.close(fig)
+        graf_linha_ok = caminho_linha_png
+
+    # --- GRÁFICO 2: BARRAS VERTICAIS - TOTAL DE MULTAS (R$ MILHÕES) ---
+    if sum(vals_multa_mi) > 0:
+        fig, ax = plt.subplots(figsize=(6.2, 3.6), dpi=150)
+        fig.patch.set_facecolor("#F4F9FB")
+        ax.set_facecolor("#F4F9FB")
+
+        max_v = max(vals_multa_mi)
+        cores = ["#0F5C75" if v == max_v else "#3B8BA5" for v in vals_multa_mi]
+        barras = ax.bar(x, vals_multa_mi, color=cores, width=0.52)
+
+        ax.set_ylim(0, max_v * 1.28 if max_v > 0 else 1)
+        ax.set_xticks(x)
+        ax.set_xticklabels(anos_dec, fontsize=8.5, fontweight="bold", color="#163642")
+        ax.yaxis.set_visible(False)
+
+        for spine in ("top", "right", "left"):
+            ax.spines[spine].set_visible(False)
+        ax.spines["bottom"].set_color("#B8D4DE")
+        ax.tick_params(axis="x", length=0, pad=6)
+
+        for barra, v in zip(barras, vals_multa_mi):
+            txt_v = f"R$ {v:.2f} Mi".replace(".", ",")
+            ax.text(
+                barra.get_x() + barra.get_width() / 2.0,
+                v + (max_v * 0.03),
+                txt_v,
+                ha="center",
+                va="bottom",
+                fontsize=7.8,
+                fontweight="bold" if v == max_v else "normal",
+                color="#0B4356",
+            )
+
+        ax.set_title(
+            "Total de Multas Aplicadas (R$ Milhoes por Ano Decisao)",
+            loc="left",
+            fontsize=9.5,
+            fontweight="bold",
+            color="#0F5C75",
+            pad=10,
+        )
+        plt.tight_layout()
+        plt.savefig(caminho_barras_png, dpi=150, facecolor=fig.get_facecolor())
+        plt.close(fig)
+        graf_barras_ok = caminho_barras_png
+
+    return graf_linha_ok, graf_barras_ok
+
+def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
+    """
+    Lê o CSV separado por vírgula dentro de dados/dados_relatorio_local_csv.zip,
+    carrega apenas as 7 colunas necessárias (usecols), filtra pela operadora e
+    consolida matrizes únicas (NU_DEMANDA), tabela de multas e gráficos em 2 páginas.
+    """
     cfg = item["config"]
-    caminho_rel = cfg.get("caminho_arquivo", "dados/Teste_Relatorio.xlsx")
+    caminho_rel = cfg.get("caminho_arquivo", "dados/dados_relatorio_local_csv.zip")
     base_dir = os.path.dirname(os.path.abspath(__file__))
     caminho_abs = os.path.join(base_dir, caminho_rel)
-
-    ano_alvo = str(cfg.get("ano_alvo", "2025")).strip()
-    col_op = cfg.get("coluna_operadora", "OPERADORA")
-    col_comp = cfg.get("coluna_competencia", "COMPETENCIAS")
-    cols_soma = cfg.get("colunas_soma", ["TesteA", "TesteB"])
+    sep_csv = cfg.get("separador", ",")
 
     if not os.path.exists(caminho_abs):
         return {
             "id": item["id"],
-            "formato": "boletim_excel_simples",
+            "formato": "boletim_multas_local",
             "titulo": item["titulo_pdf"],
             "subtitulo": f"Operadora: {termo_op} | Arquivo nao encontrado: {caminho_rel}",
-            "conteudo": {"tem_dados": False, "mensagem": f"Arquivo '{caminho_rel}' nao localizado no servidor."},
+            "conteudo": {"tem_dados": False, "mensagem": f"Arquivo '{caminho_rel}' nao localizado no repositorio."},
         }
 
-    # Lê a planilha mantendo strings para evitar perda de zeros à esquerda
-    df = pd.read_excel(caminho_abs, sheet_name=cfg.get("aba_excel", 0), dtype=str)
+    # Conjunto com os nomes exatos das 7 colunas necessárias (descarta as demais na leitura)
+    cols_alvo = {c.strip().upper() for c in cfg.get("colunas_necessarias", [
+        "CD_OPERADORA", "NU_DEMANDA", "ANO_DEMANDA", "ANO_AUTO",
+        "DE_TIPO_PENALIDADE", "ANO_DEC", "VL_MULTA"
+    ])}
+    filtro_cols = lambda c: re.sub(r"[^A-Z0-9_]", "", c.strip().upper()) in cols_alvo
 
-    # Mapeia nomes de colunas ignorando espaços extras e maiúsculas/minúsculas
-    mapa_cols = {c.strip().upper(): c for c in df.columns}
-    c_op_real = mapa_cols.get(col_op.upper())
-    c_comp_real = mapa_cols.get(col_comp.upper())
+    with zipfile.ZipFile(caminho_abs, "r") as zf:
+        arquivos_csv = [nome for nome in zf.namelist() if nome.lower().endswith(".csv")]
+        if not arquivos_csv:
+            return {
+                "id": item["id"],
+                "formato": "boletim_multas_local",
+                "titulo": item["titulo_pdf"],
+                "subtitulo": f"Operadora: {termo_op} | ZIP sem arquivo CSV",
+                "conteudo": {"tem_dados": False, "mensagem": "Nenhum arquivo .csv encontrado dentro do .zip."},
+            }
 
-    if not (c_op_real and c_comp_real):
-        return {
-            "id": item["id"],
-            "formato": "boletim_excel_simples",
-            "titulo": item["titulo_pdf"],
-            "subtitulo": f"Operadora: {termo_op} | Estrutura de colunas invalida",
-            "conteudo": {
-                "tem_dados": False,
-                "mensagem": f"Colunas '{col_op}' ou '{col_comp}' nao encontradas em {caminho_rel}.",
-            },
-        }
+        # Tenta UTF-8 primeiro e latin-1 como fallback, sempre aplicando usecols
+        with zf.open(arquivos_csv[0]) as f_csv:
+            try:
+                df = pd.read_csv(f_csv, sep=sep_csv, encoding="utf-8", dtype=str, usecols=filtro_cols, low_memory=False)
+            except Exception:
+                f_csv.seek(0)
+                df = pd.read_csv(f_csv, sep=sep_csv, encoding="latin-1", dtype=str, usecols=filtro_cols, low_memory=False)
 
-    # 1. Filtra pela operadora (normalizando zeros à esquerda se for código numérico)
-    termo_limpo = termo_op.strip()
-    if termo_limpo.isdigit():
-        reg_norm = df[c_op_real].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.lstrip("0")
-        mask_op = reg_norm == termo_limpo.lstrip("0")
+    # Padroniza nomes das colunas para maiúsculas sem espaços
+    df.columns = [re.sub(r"[^A-Z0-9_]", "", c.strip().upper()) for c in df.columns]
+
+    # Filtra estritamente pela operadora selecionada (normalizando zeros à esquerda)
+    termo_digits = re.sub(r"\D", "", termo_op)
+    if "CD_OPERADORA" in df.columns and termo_digits:
+        reg_norm = df["CD_OPERADORA"].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.lstrip("0")
+        df_op = df[reg_norm == termo_digits.lstrip("0")].copy()
     else:
-        mask_op = df[c_op_real].fillna("").astype(str).str.contains(termo_limpo, case=False, na=False)
+        df_op = pd.DataFrame()
 
-    # 2. Filtra pela competência AAAA (ex: '2025')
-    comp_norm = df[c_comp_real].fillna("").astype(str).str.strip().str.slice(0, 4)
-    df_filtrado = df[mask_op & (comp_norm == ano_alvo)].copy()
+    # Libera imediatamente a base completa do setor da memória RAM
+    del df
+    gc.collect()
 
-    if df_filtrado.empty:
+    if df_op.empty:
         return {
             "id": item["id"],
-            "formato": "boletim_excel_simples",
+            "formato": "boletim_multas_local",
             "titulo": item["titulo_pdf"],
-            "subtitulo": f"Operadora: {termo_op} | Competencia: {ano_alvo} | Fonte: {caminho_rel}",
+            "subtitulo": f"Operadora: {termo_op} | Fonte: {caminho_rel}",
             "conteudo": {
                 "tem_dados": False,
-                "mensagem": f"Nenhum registro encontrado para a operadora {termo_op} na competencia {ano_alvo}.",
+                "mensagem": f"Nenhum registro encontrado para a operadora {termo_op} na base local.",
             },
         }
 
-    # 3. Converte cada coluna solicitada (TesteA, TesteB) para número e calcula o somatório
-    somas = {}
-    linhas_tabela = []
-    total_geral = 0.0
+    # Normaliza campos de agrupamento e valor numérico da multa
+    df_op["_DEM"] = df_op["NU_DEMANDA"].fillna("").astype(str).str.strip()
+    df_op = df_op[df_op["_DEM"] != ""].copy()
 
-    for col_desejada in cols_soma:
-        c_real = mapa_cols.get(col_desejada.upper())
-        if c_real:
-            # Converte número tratando tanto padrão americano (1234.56) quanto brasileiro (1.234,56)
-            serie_str = df_filtrado[c_real].fillna("0").astype(str).str.strip()
-            serie_num = pd.to_numeric(serie_str, errors="coerce")
-            if serie_num.isna().all():
-                serie_num = pd.to_numeric(
-                    serie_str.str.replace(".", "", regex=False).str.replace(",", ".", regex=False),
-                    errors="coerce",
-                )
-            valor_soma = float(serie_num.fillna(0.0).sum())
-        else:
-            valor_soma = 0.0
+    df_op["_ANO_DEM"] = df_op["ANO_DEMANDA"].apply(_normalizar_ano_sanc)
+    df_op["_ANO_AUTO"] = df_op["ANO_AUTO"].apply(_normalizar_ano_sanc)
+    df_op["_ANO_DEC"] = df_op["ANO_DEC"].apply(_normalizar_ano_sanc)
+    df_op["_PENALIDADE"] = (
+        df_op["DE_TIPO_PENALIDADE"]
+        .fillna("Nao informado")
+        .astype(str)
+        .str.strip()
+        .replace({"": "Nao informado", "nan": "Nao informado"})
+    )
 
-        somas[col_desejada] = valor_soma
-        total_geral += valor_soma
+    # Converte VL_MULTA para float (suporta formato americano '1234.56' e brasileiro '1.234,56')
+    s_multa = df_op["VL_MULTA"].fillna("0").astype(str).str.strip()
+    num_multa = pd.to_numeric(s_multa, errors="coerce")
+    mask_na = num_multa.isna()
+    if mask_na.any():
+        num_multa.loc[mask_na] = pd.to_numeric(
+            s_multa.loc[mask_na].str.replace(".", "", regex=False).str.replace(",", ".", regex=False),
+            errors="coerce",
+        )
+    df_op["_VL_MULTA"] = num_multa.fillna(0.0)
 
-        # Formata o número no padrão brasileiro com 2 casas decimais
-        val_fmt = f"{valor_soma:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        linhas_tabela.append([col_desejada, ano_alvo, str(len(df_filtrado)), val_fmt])
+    # --- INFORMAÇÃO 1: MATRIZ ANO_DEMANDA (LINHAS) x ANO_AUTO (COLUNAS) ---
+    matriz_1 = _montar_matriz_unica_sanc(df_op, "_ANO_DEM", "_ANO_AUTO", "_DEM", "Ano Demanda \\ Auto")
 
-    total_fmt = f"{total_geral:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    linhas_tabela.append(["Total Consolidado (TesteA + TesteB)", ano_alvo, str(len(df_filtrado)), total_fmt])
+    # --- INFORMAÇÃO 2: MATRIZ DE_TIPO_PENALIDADE (LINHAS) x ANO_DEC (COLUNAS) ---
+    matriz_2 = _montar_matriz_unica_sanc(df_op, "_PENALIDADE", "_ANO_DEC", "_DEM", "Tipo de Penalidade")
 
-    val_a_fmt = f"{somas.get('TesteA', 0.0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    val_b_fmt = f"{somas.get('TesteB', 0.0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    # --- INFORMAÇÃO 3: TABELA TOTAL DE MULTAS (VL_MULTA) POR ANO_DEC ---
+    soma_multa_ano = df_op.groupby("_ANO_DEC")["_VL_MULTA"].sum()
+    qtd_dem_dec = df_op.groupby("_ANO_DEC")["_DEM"].nunique()
+    anos_dec_ord = sorted(
+        soma_multa_ano.index.tolist(),
+        key=lambda x: (1, str(x)) if not str(x).isdigit() else (0, int(x)),
+    )
+
+    linhas_tab_multas = []
+    total_multas_geral = 0.0
+    for ano_d in anos_dec_ord:
+        v_ano = float(soma_multa_ano.get(ano_d, 0.0))
+        q_ano = int(qtd_dem_dec.get(ano_d, 0))
+        total_multas_geral += v_ano
+        linhas_tab_multas.append([
+            str(ano_d),
+            f"{q_ano:,}".replace(",", "."),
+            formatar_moeda_brl(v_ano),
+        ])
+
+    total_demandas_unicas = int(df_op["_DEM"].nunique())
+    linhas_tab_multas.append([
+        "Total",
+        f"{total_demandas_unicas:,}".replace(",", "."),
+        formatar_moeda_brl(total_multas_geral),
+    ])
+    tabela_3 = {"colunas": ["Ano Decisao", "Demandas Unicas", "Total Multas (R$)"], "linhas": linhas_tab_multas}
+
+    # --- INFORMAÇÃO 4: SÉRIES DOS 2 GRÁFICOS POR ANO DE DECISÃO (APENAS ANOS NUMÉRICOS) ---
+    pen_norm = df_op["_PENALIDADE"].apply(
+        lambda x: unicodedata.normalize("NFKD", x).encode("ASCII", "ignore").decode("ASCII").upper().strip()
+    )
+    mask_pecuniaria = pen_norm == "MULTA PECUNIARIA"
+    total_pecuniarias = int(df_op.loc[mask_pecuniaria, "_DEM"].nunique())
+    pct_pecuniaria = (total_pecuniarias / total_demandas_unicas * 100.0) if total_demandas_unicas > 0 else 0.0
+
+    qtd_pec_por_ano = df_op[mask_pecuniaria].groupby("_ANO_DEC")["_DEM"].nunique()
+    anos_graf = [a for a in anos_dec_ord if str(a).isdigit()]
+    qtds_graf_pec = [int(qtd_pec_por_ano.get(a, 0)) for a in anos_graf]
+    vals_graf_mi = [float(soma_multa_ano.get(a, 0.0)) / 1_000_000.0 for a in anos_graf]
+
+    # Libera o DataFrame filtrado da operadora antes de renderizar os gráficos
+    del df_op, pen_norm
+    gc.collect()
+
+    caminho_graf_linha = os.path.join(pasta_temp, f"{item['id']}_linha_pecuniaria.png")
+    caminho_graf_barras = os.path.join(pasta_temp, f"{item['id']}_barras_multas.png")
+    graf_linha_ok, graf_barras_ok = _gerar_graficos_multas_sanc(
+        anos_graf, qtds_graf_pec, vals_graf_mi, caminho_graf_linha, caminho_graf_barras
+    )
 
     return {
         "id": item["id"],
-        "formato": "boletim_excel_simples",
-        "titulo": item["titulo_pdf"],
-        "subtitulo": f"Operadora: {termo_op} | Competencia: {ano_alvo} | Fonte: {caminho_rel}",
+        "formato": "boletim_multas_local",
+        "titulo": item.get("titulo_pdf", "Processos Sancionadores e Multas ANS"),
+        "subtitulo": f"Operadora: {termo_op} | Fonte: Base Interna ANS | Demandas Unicas (NU_DEMANDA): {total_demandas_unicas:,}".replace(",", "."),
         "conteudo": {
             "tem_dados": True,
-            "ano_alvo": ano_alvo,
-            "qtd_registros": len(df_filtrado),
             "kpis": [
-                ("COMPETENCIA ANALISADA", ano_alvo),
-                ("REGISTROS FILTRADOS", str(len(df_filtrado))),
-                ("SOMATORIO TESTEA", val_a_fmt),
-                ("SOMATORIO TESTEB", val_b_fmt),
+                ("DEMANDAS UNICAS (NU_DEMANDA)", f"{total_demandas_unicas:,}".replace(",", ".")),
+                ("MULTAS PECUNIARIAS (QTD)", f"{total_pecuniarias:,}".replace(",", ".")),
+                ("% MULTAS PECUNIARIAS", f"{pct_pecuniaria:.1f}%".replace(".", ",")),
+                ("VALOR TOTAL DE MULTAS", formatar_moeda_brl(total_multas_geral)),
             ],
-            "colunas": ["Indicador / Coluna", "Competencia", "Qtd. Linhas", "Somatorio"],
-            "linhas": linhas_tabela,
+            "matriz_1": matriz_1,
+            "matriz_2": matriz_2,
+            "tabela_3": tabela_3,
+            "grafico_linha": graf_linha_ok,
+            "grafico_barras": graf_barras_ok,
             "resumo_executivo": (
-                f"Base Interna ({ano_alvo}): {len(df_filtrado)} registro(s) para operadora {termo_op}. "
-                f"Somatorio TesteA: {val_a_fmt} | Somatorio TesteB: {val_b_fmt} | Total: {total_fmt}."
-            ),
+                f"Base Interna: {total_demandas_unicas:,} demandas unicas, sendo {total_pecuniarias:,} "
+                f"Multas Pecuniarias ({pct_pecuniaria:.1f}%). Total de multas aplicadas: {formatar_moeda_brl(total_multas_geral)}."
+            ).replace(",", "."),
         },
     }
 
@@ -2188,6 +2427,79 @@ def desenhar_par_tabela_grafico_ans(pdf, y_inicio, altura_bloco, titulo_sec, tab
         w_mm = w_px * escala
         x_g = 136.0 + (151.0 - w_mm) / 2.0
         _ = pdf.image(caminho_grafico, x=x_g, y=y_conteudo, w=w_mm)
+
+def desenhar_tabela_matriz_ans(pdf, x_ini, y_ini, largura_total, altura_max, titulo_sec, tabela_dict, largura_primeira_col):
+    """Desenha faixa de título azul petróleo e tabela/matriz ajustando automaticamente a largura dos anos."""
+    pdf.set_fill_color(235, 244, 247)
+    pdf.rect(x_ini, y_ini, largura_total, 6.2, "F")
+    pdf.set_fill_color(15, 92, 117)
+    pdf.rect(x_ini, y_ini, 2.0, 6.2, "F")
+
+    pdf.set_xy(x_ini + 4, y_ini + 0.6)
+    pdf.set_font("Arial", "B", 8.8)
+    pdf.set_text_color(15, 92, 117)
+    pdf.cell(largura_total - 5, 5, limpar_texto_pdf(titulo_sec))
+
+    colunas = tabela_dict.get("colunas", [])
+    linhas = tabela_dict.get("linhas", [])
+    y_tab = y_ini + 7.8
+
+    if not colunas or not linhas:
+        pdf.set_xy(x_ini, y_tab)
+        pdf.set_font("Arial", "I", 8.5)
+        pdf.set_text_color(80, 95, 102)
+        pdf.cell(largura_total, 7, "Sem registros para exibir nesta matriz.")
+        return
+
+    n_cols = len(colunas)
+    w_first = min(largura_primeira_col, largura_total * 0.45)
+    w_rest = (largura_total - w_first) / max(n_cols - 1, 1)
+    larguras = [w_first] + [w_rest] * (n_cols - 1)
+
+    n_rows = len(linhas) + 1
+    h_row = min(6.6, max(4.2, (altura_max - 8.5) / max(n_rows, 2)))
+    tam_fonte = 6.6 if n_cols > 9 else 7.3
+
+    # Cabeçalho da matriz
+    pdf.set_fill_color(15, 92, 117)
+    pdf.set_draw_color(184, 212, 222)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Arial", "B", tam_fonte)
+
+    x_cur = x_ini
+    for idx_c, (c_nome, w_c) in enumerate(zip(colunas, larguras)):
+        pdf.set_xy(x_cur, y_tab)
+        txt_c = limpar_texto_pdf(str(c_nome))
+        if idx_c == 0:
+            txt_c = f" {txt_c}"
+        pdf.cell(w_c, h_row, txt_c, border=1, align="L" if idx_c == 0 else "C", fill=True)
+        x_cur += w_c
+
+    # Linhas de dados + linha final de Total
+    y_r = y_tab + h_row
+    for r_idx, row in enumerate(linhas):
+        eh_total = (r_idx == len(linhas) - 1) and (str(row[0]).strip().lower() == "total")
+        if eh_total:
+            pdf.set_fill_color(212, 232, 239)
+            pdf.set_font("Arial", "B", tam_fonte)
+            pdf.set_text_color(11, 67, 86)
+        else:
+            pdf.set_fill_color(244, 249, 251) if r_idx % 2 == 1 else pdf.set_fill_color(255, 255, 255)
+            pdf.set_font("Arial", "B" if r_idx == len(linhas) - 1 else "", tam_fonte)
+            pdf.set_text_color(28, 46, 54)
+
+        x_cur = x_ini
+        for idx_c, (val_c, w_c) in enumerate(zip(row, larguras)):
+            pdf.set_xy(x_cur, y_r)
+            txt_v = limpar_texto_pdf(str(val_c))
+            if idx_c == 0:
+                max_chars = max(14, int(w_c * 0.52))
+                if len(txt_v) > max_chars:
+                    txt_v = txt_v[: max_chars - 2] + ".."
+                txt_v = f" {txt_v}"
+            pdf.cell(w_c, h_row, txt_v, border=1, align="L" if idx_c == 0 else "R", fill=True)
+            x_cur += w_c
+        y_r += h_row
 
 def renderizar_bloco_no_pdf(pdf, resultado_bloco):
     """
@@ -2536,6 +2848,88 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             w_mm = w_px * escala
             x_g2 = 158.0 + (129.0 - w_mm) / 2.0
             _ = pdf.image(caminho_graf_ind, x=x_g2, y=y_tab2, w=w_mm)
+
+
+    # --- 6. RENDERIZAÇÃO DE PROCESSOS SANCIONADORES / MULTAS (2 PÁGINAS AZUL PETRÓLEO) ---
+    elif formato == "boletim_multas_local":
+        # PÁGINA 1 DE 2: KPIs + MATRIZ 1 (ANO DEMANDA x ANO AUTO) + TABELA 3 (MULTAS POR ANO DECISÃO)
+        desenhar_cabecalho_boletim_ans(
+            pdf,
+            titulo,
+            subtitulo,
+            "Sancionador | Pagina 1 de 2 (Matrizes e Multas)",
+        )
+        desenhar_kpi_strip_ans(pdf, y_top=25.5, kpis=conteudo.get("kpis", []))
+
+        if not conteudo.get("tem_dados"):
+            pdf.set_xy(10, 48)
+            pdf.set_font("Arial", "I", 10)
+            pdf.set_text_color(75, 92, 100)
+            pdf.cell(277, 10, limpar_texto_pdf(conteudo.get("mensagem", "Sem dados na base local.")))
+            return
+
+        # Esquerda (x=10, w=182): Informação 1 - Matriz ANO_DEMANDA x ANO_AUTO
+        desenhar_tabela_matriz_ans(
+            pdf,
+            x_ini=10.0,
+            y_ini=43.0,
+            largura_total=182.0,
+            altura_max=152.0,
+            titulo_sec="1. Demandas Unicas (NU_DEMANDA): Ano da Demanda x Ano do Auto",
+            tabela_dict=conteudo.get("matriz_1", {}),
+            largura_primeira_col=34.0,
+        )
+
+        # Direita (x=196, w=91): Informação 3 - Total de Multas (VL_MULTA) por ANO_DEC
+        desenhar_tabela_matriz_ans(
+            pdf,
+            x_ini=196.0,
+            y_ini=43.0,
+            largura_total=91.0,
+            altura_max=152.0,
+            titulo_sec="3. Total de Multas (R$) por Ano Decisao",
+            tabela_dict=conteudo.get("tabela_3", {}),
+            largura_primeira_col=24.0,
+        )
+
+        # PÁGINA 2 DE 2: MATRIZ 2 (PENALIDADE x ANO DECISÃO) + 2 GRÁFICOS LADO A LADO
+        desenhar_cabecalho_boletim_ans(
+            pdf,
+            f"{titulo} - Penalidades e Evolucao",
+            subtitulo,
+            "Sancionador | Pagina 2 de 2 (Penalidades e Graficos)",
+        )
+
+        # Topo (y=26, h=86): Informação 2 - Matriz DE_TIPO_PENALIDADE x ANO_DEC
+        desenhar_tabela_matriz_ans(
+            pdf,
+            x_ini=10.0,
+            y_ini=26.0,
+            largura_total=277.0,
+            altura_max=86.0,
+            titulo_sec="2. Demandas Unicas por Tipo de Penalidade e Ano de Decisao",
+            tabela_dict=conteudo.get("matriz_2", {}),
+            largura_primeira_col=78.0,
+        )
+
+        # Base (y=115, h=82): Informação 4 - 2 Gráficos lado a lado (Linha à esquerda, Barras à direita)
+        from PIL import Image
+        graf_linha = conteudo.get("grafico_linha")
+        graf_barras = conteudo.get("grafico_barras")
+
+        if graf_linha and os.path.exists(graf_linha):
+            with Image.open(graf_linha) as im:
+                w_px, h_px = im.size
+            esc = min(135.0 / w_px, 80.0 / h_px)
+            w_mm = w_px * esc
+            _ = pdf.image(graf_linha, x=10.0 + (135.0 - w_mm) / 2.0, y=116.0, w=w_mm)
+
+        if graf_barras and os.path.exists(graf_barras):
+            with Image.open(graf_barras) as im:
+                w_px, h_px = im.size
+            esc = min(135.0 / w_px, 80.0 / h_px)
+            w_mm = w_px * esc
+            _ = pdf.image(graf_barras, x=152.0 + (135.0 - w_mm) / 2.0, y=116.0, w=w_mm)
 
 
 # ==============================================================================
@@ -2968,8 +3362,8 @@ def _executar_orquestracao_bloco7(
                     res = executar_motor_csv_nip(item, termo, plano_datas, usar_periodo_padrao, pasta_temp)
                 elif tipo == "zip_contabil_ans":
                     res = executar_motor_zip_contabil(item, termo, pasta_temp)
-                elif tipo == "excel_resumo_anual":
-                    res = executar_motor_excel_resumo_anual(item, termo)
+                elif tipo == "zip_local_multas":
+                    res = executar_motor_zip_local_multas(item, termo, pasta_temp)
                 else:
                     raise ValueError(f"Tipo de bloco desconhecido no catálogo: {tipo}")
 
