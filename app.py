@@ -1479,18 +1479,102 @@ def gerar_grafico_comparativo_contabil(nomes_rubricas, vals_p1, vals_p2, label_p
     plt.close(fig)
     return caminho_png
 
+def gerar_grafico_indicadores_setor(nomes_ind, op_p1, set_p1, op_p2, set_p2, label_p1, label_p2, caminho_png):
+    """Gera gráfico de barras horizontais agrupadas comparando Operadora vs. Setor nos dois períodos."""
+    if not nomes_ind:
+        return None
+
+    # Proporção ajustada ao quadro direito da Página 2 (128 mm x 145 mm)
+    fig, ax = plt.subplots(figsize=(6.4, 5.6), dpi=200)
+    fig.patch.set_facecolor("#F4F9FB")
+    ax.set_facecolor("#F4F9FB")
+
+    y = np.arange(len(nomes_ind))
+    h = 0.19  # Altura de cada uma das 4 barras por indicador
+
+    # 4 séries: Operadora vs. Setor em 4T2025 e 3T2026
+    b_op1 = ax.barh(y - 1.5 * h, op_p1, height=h, color="#0F5C75", label=f"Operadora {label_p1}")
+    b_st1 = ax.barh(y - 0.5 * h, set_p1, height=h, color="#8FB3C2", label=f"Setor {label_p1}")
+    b_op2 = ax.barh(y + 0.5 * h, op_p2, height=h, color="#2B7A94", label=f"Operadora {label_p2}")
+    b_st2 = ax.barh(y + 1.5 * h, set_p2, height=h, color="#BDD6E0", label=f"Setor {label_p2}")
+
+    ax.set_yticks(y)
+    ax.set_yticklabels(nomes_ind, fontsize=8.4, fontweight="bold", color="#163642")
+    ax.invert_yaxis()  # Mantém Sinistralidade no topo
+
+    todos_vals = [abs(v) for v in (op_p1 + set_p1 + op_p2 + set_p2)]
+    max_v = max(todos_vals) if todos_vals else 1.0
+    ax.set_xlim(0, max_v * 1.28)
+
+    ax.xaxis.set_visible(False)
+    for spine in ("top", "right", "bottom"):
+        ax.spines[spine].set_visible(False)
+    ax.spines["left"].set_color("#B8D4DE")
+    ax.spines["left"].set_linewidth(1.0)
+    ax.tick_params(axis="y", length=0, pad=6)
+
+    # Rótulos percentuais na ponta de cada barra
+    series_cfg = [
+        (b_op1, "#0B4356", True),
+        (b_st1, "#466370", False),
+        (b_op2, "#195366", True),
+        (b_st2, "#54707D", False),
+    ]
+    for barras, cor_txt, negrito in series_cfg:
+        for barra in barras:
+            largura = barra.get_width()
+            # Usa 1 casa decimal para valores >= 10% (ex: Sinistralidade) e 2 casas para taxas menores
+            casas = 1 if largura >= 10 else 2
+            txt_pct = f"{largura:.{casas}f}%".replace(".", ",")
+            ax.text(
+                largura + (max_v * 0.018),
+                barra.get_y() + barra.get_height() / 2.0,
+                txt_pct,
+                va="center",
+                ha="left",
+                fontsize=6.8,
+                fontweight="bold" if negrito else "normal",
+                color=cor_txt,
+            )
+
+    ax.set_title(
+        f"Comparativo de Indicadores (%): Operadora vs. Setor ({label_p1} e {label_p2})",
+        loc="left",
+        fontsize=9.2,
+        fontweight="bold",
+        color="#0F5C75",
+        pad=10,
+    )
+    ax.legend(
+        loc="lower right",
+        ncol=2,
+        frameon=True,
+        facecolor="#FFFFFF",
+        edgecolor="#B8D4DE",
+        fontsize=7.6,
+    )
+
+    plt.tight_layout()
+    plt.savefig(caminho_png, dpi=200, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return caminho_png
+
 def ler_saldos_zip_contabil(url_zip, termo_digits, rubricas):
-    """Baixa o .zip em memória, extrai o CSV interno, filtra REG_ANS e soma VL_SALDO_FINAL por conta ou regex."""
+    """
+    Baixa o .zip em memória, extrai o CSV interno e soma VL_SALDO_FINAL por rubrica
+    tanto para a operadora selecionada quanto para o setor inteiro (mercado todo).
+    """
     resp = requests.get(url_zip, timeout=60)
     resp.raise_for_status()
 
-    somas_por_rubrica = {r["nome"]: 0.0 for r in rubricas}
+    somas_operadora = {r["nome"]: 0.0 for r in rubricas}
+    somas_setor = {r["nome"]: 0.0 for r in rubricas}
     encontrou_operadora = False
 
     with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
         arquivos_csv = [nome for nome in zf.namelist() if nome.lower().endswith(".csv")]
         if not arquivos_csv:
-            return somas_por_rubrica, False
+            return somas_operadora, somas_setor, False
 
         # Lê o CSV extraído do arquivo .zip diretamente em memória
         with zf.open(arquivos_csv[0]) as f_csv:
@@ -1505,150 +1589,159 @@ def ler_saldos_zip_contabil(url_zip, termo_digits, rubricas):
     col_saldo = encontrar_coluna_csv(df, ["VL_SALDO_FINAL", "SALDO_FINAL"])
 
     if not (col_reg and col_conta and col_saldo):
-        return somas_por_rubrica, False
+        return somas_operadora, somas_setor, False
 
-    # Filtra apenas os registros da operadora desejada (normalizando zeros à esquerda)
-    reg_norm = df[col_reg].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.lstrip("0")
-    alvo_norm = termo_digits.lstrip("0")
-    df_op = df[reg_norm == alvo_norm].copy()
-
-    if df_op.empty:
-        return somas_por_rubrica, False
-
-    encontrou_operadora = True
-
-    # Limpa o código da conta (remove pontos ou espaços) e converte VL_SALDO_FINAL para float
-    df_op["_conta_limpa"] = df_op[col_conta].fillna("").astype(str).str.replace(r"\D", "", regex=True)
-    df_op["_valor_num"] = (
-        df_op[col_saldo]
+    # Normaliza o código da conta e o valor numérico em toda a base do trimestre (Setor)
+    df["_conta_limpa"] = df[col_conta].fillna("").astype(str).str.replace(r"\D", "", regex=True)
+    df["_valor_num"] = (
+        df[col_saldo]
         .fillna("0")
         .astype(str)
         .str.strip()
         .str.replace(".", "", regex=False)
         .str.replace(",", ".", regex=False)
     )
-    df_op["_valor_num"] = pd.to_numeric(df_op["_valor_num"], errors="coerce").fillna(0.0)
+    df["_valor_num"] = pd.to_numeric(df["_valor_num"], errors="coerce").fillna(0.0)
 
-    # Soma VL_SALDO_FINAL para cada rubrica declarada no catálogo (exata e/ou regex)
+    # Identifica as linhas da operadora desejada (normalizando zeros à esquerda)
+    reg_norm = df[col_reg].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.lstrip("0")
+    alvo_norm = termo_digits.lstrip("0")
+    mask_operadora = (reg_norm == alvo_norm)
+    encontrou_operadora = bool(mask_operadora.any())
+
+    # Calcula o somatório de cada rubrica para o Setor inteiro e para a Operadora
     for rub in rubricas:
         contas_alvo = {re.sub(r"\D", "", str(c)) for c in rub.get("contas", [])}
         padroes = rub.get("padroes_regex", [])
 
-        # Cria máscara booleana única para evitar qualquer dupla contagem na mesma rubrica
-        mask_rub = pd.Series(False, index=df_op.index)
+        mask_rub = pd.Series(False, index=df.index)
         if contas_alvo:
-            mask_rub = mask_rub | df_op["_conta_limpa"].isin(contas_alvo)
+            mask_rub = mask_rub | df["_conta_limpa"].isin(contas_alvo)
         for padrao in padroes:
-            mask_rub = mask_rub | df_op["_conta_limpa"].str.match(padrao, na=False)
+            mask_rub = mask_rub | df["_conta_limpa"].str.match(padrao, na=False)
 
-        soma_rub = float(df_op.loc[mask_rub, "_valor_num"].sum())
-        somas_por_rubrica[rub["nome"]] = soma_rub
+        # Soma agregada de todo o mercado (Setor)
+        somas_setor[rub["nome"]] = float(df.loc[mask_rub, "_valor_num"].sum())
 
-    return somas_por_rubrica, encontrou_operadora
+        # Soma exclusiva da operadora selecionada
+        if encontrou_operadora:
+            somas_operadora[rub["nome"]] = float(df.loc[mask_rub & mask_operadora, "_valor_num"].sum())
 
+    return somas_operadora, somas_setor, encontrou_operadora
 
 def executar_motor_zip_contabil(item, termo_op, pasta_temp):
-    """Processa as fontes .zip contábeis da ANS e monta KPIs, tabelas comparativas e gráfico."""
+    """Processa as fontes .zip contábeis da ANS e monta os dados para 2 páginas (Valores + Indicadores Setor)."""
     cfg = item["config"]
     fontes = cfg.get("fontes_zip", [])
     rubricas = cfg.get("rubricas", [])
 
     termo_digits = re.sub(r"\D", "", termo_op)
-    resultados_periodos = {}
+    res_op_periodos = {}
+    res_setor_periodos = {}
     labels_periodos = []
     algum_registro = False
 
     for fonte in fontes:
         p_label = fonte["periodo"]
         labels_periodos.append(p_label)
-        somas, achou = ler_saldos_zip_contabil(fonte["url"], termo_digits, rubricas)
-        resultados_periodos[p_label] = somas
+        somas_op, somas_st, achou = ler_saldos_zip_contabil(fonte["url"], termo_digits, rubricas)
+        res_op_periodos[p_label] = somas_op
+        res_setor_periodos[p_label] = somas_st
         if achou:
             algum_registro = True
 
     p1 = labels_periodos[0] if len(labels_periodos) >= 1 else "Periodo 1"
     p2 = labels_periodos[1] if len(labels_periodos) >= 2 else p1
 
-    # Identifica as rubricas-chave para os indicadores derivados
+    # Identifica os nomes das rubricas no catálogo
     nome_receita = next((r["nome"] for r in rubricas if r.get("eh_base_receita")), rubricas[0]["nome"])
-    nome_assist = next((r["nome"] for r in rubricas if r.get("eh_sinistralidade")), None)
-    nome_admin = next((r["nome"] for r in rubricas if r.get("eh_desp_admin")), None)
-    nome_multas = next((r["nome"] for r in rubricas if r.get("eh_multas")), None)
-    nome_jud = next((r["nome"] for r in rubricas if r.get("eh_judiciais")), None)
+    nome_assist = next((r["nome"] for r in rubricas if r.get("eh_sinistralidade")), "Despesa Assistencial")
+    nome_admin = next((r["nome"] for r in rubricas if r.get("eh_desp_admin")), "Despesa Administrativa")
+    nome_comerc = next((r["nome"] for r in rubricas if "Comercializacao" in r["nome"]), "Despesa de Comercializacao")
+    nome_multas = next((r["nome"] for r in rubricas if r.get("eh_multas")), "Multas Administrativas")
+    nome_jud = next((r["nome"] for r in rubricas if r.get("eh_judiciais")), "Despesas Judiciais")
 
-    rec_p1 = resultados_periodos.get(p1, {}).get(nome_receita, 0.0)
-    rec_p2 = resultados_periodos.get(p2, {}).get(nome_receita, 0.0)
+    # Helper interno para obter saldo de um dicionário de período
+    def val(dic, periodo, rub_nome):
+        return dic.get(periodo, {}).get(rub_nome, 0.0)
 
-    assist_p1 = resultados_periodos.get(p1, {}).get(nome_assist, 0.0) if nome_assist else 0.0
-    assist_p2 = resultados_periodos.get(p2, {}).get(nome_assist, 0.0) if nome_assist else 0.0
+    # Helper para calcular razão percentual numérica e formatada
+    def calc_ind(num, den, casas=1):
+        if den == 0:
+            return 0.0, "N/D"
+        pct = (num / den) * 100.0
+        return pct, f"{pct:.{casas}f}%".replace(".", ",")
 
-    admin_p1 = resultados_periodos.get(p1, {}).get(nome_admin, 0.0) if nome_admin else 0.0
-    admin_p2 = resultados_periodos.get(p2, {}).get(nome_admin, 0.0) if nome_admin else 0.0
-
-    multas_p1 = resultados_periodos.get(p1, {}).get(nome_multas, 0.0) if nome_multas else 0.0
-    multas_p2 = resultados_periodos.get(p2, {}).get(nome_multas, 0.0) if nome_multas else 0.0
-
-    jud_p1 = resultados_periodos.get(p1, {}).get(nome_jud, 0.0) if nome_jud else 0.0
-    jud_p2 = resultados_periodos.get(p2, {}).get(nome_jud, 0.0) if nome_jud else 0.0
-
-    # Sinistralidade assistencial (1 casa decimal)
-    sinist_p1 = f"{(assist_p1 / rec_p1 * 100):.1f}%".replace(".", ",") if rec_p1 != 0 else "N/D"
-    sinist_p2 = f"{(assist_p2 / rec_p2 * 100):.1f}%".replace(".", ",") if rec_p2 != 0 else "N/D"
-
-    # Indicadores de Multas Administrativas (2 casas decimais para maior precisão)
-    multas_rec_p1 = f"{(multas_p1 / rec_p1 * 100):.2f}%".replace(".", ",") if rec_p1 != 0 else "N/D"
-    multas_rec_p2 = f"{(multas_p2 / rec_p2 * 100):.2f}%".replace(".", ",") if rec_p2 != 0 else "N/D"
-
-    multas_adm_p1 = f"{(multas_p1 / admin_p1 * 100):.2f}%".replace(".", ",") if admin_p1 != 0 else "N/D"
-    multas_adm_p2 = f"{(multas_p2 / admin_p2 * 100):.2f}%".replace(".", ",") if admin_p2 != 0 else "N/D"
-
-    # Percentuais das Despesas Judiciais sobre Contraprestação (2 casas decimais)
-    jud_rec_p1 = f"{(jud_p1 / rec_p1 * 100):.2f}%".replace(".", ",") if rec_p1 != 0 else "N/D"
-    jud_rec_p2 = f"{(jud_p2 / rec_p2 * 100):.2f}%".replace(".", ",") if rec_p2 != 0 else "N/D"
-
-    jud_assist_p1 = f"{(jud_p1 / assist_p1 * 100):.2f}%".replace(".", ",") if assist_p1 != 0 else "N/D"
-    jud_assist_p2 = f"{(jud_p2 / assist_p2 * 100):.2f}%".replace(".", ",") if assist_p2 != 0 else "N/D"
-
-    # Quadro inferior de indicadores derivados (Multas Administrativas e Despesas Judiciais)
-    indicadores_multas = [
-        ["Multas / Contraprestacao (466 / 31+321)", multas_rec_p1, multas_rec_p2],
-        ["Multas / Desp. Administrativa (466 / 46)", multas_adm_p1, multas_adm_p2],
-        ["Desp. Judiciais / Desp. Assistencial", jud_assist_p1, jud_assist_p2],
-    ]
-
-    # Monta as linhas da tabela comparativa principal
+    # --- PÁGINA 1: TABELA DE VALORES EM R$ E GRÁFICO DE RUBRICAS DA OPERADORA ---
+    rec_op_p1, rec_op_p2 = val(res_op_periodos, p1, nome_receita), val(res_op_periodos, p2, nome_receita)
     linhas_tabela = []
     nomes_graf, vals_graf_p1, vals_graf_p2 = [], [], []
 
     for rub in rubricas:
         r_nome = rub["nome"]
-        # Usa 'rotulo_contas' se definido (ex: regras regex) ou concatena as contas exatas
         contas_txt = rub.get("rotulo_contas") or " + ".join(str(c) for c in rub.get("contas", []))
-        v1 = resultados_periodos.get(p1, {}).get(r_nome, 0.0)
-        v2 = resultados_periodos.get(p2, {}).get(r_nome, 0.0)
+        v1 = val(res_op_periodos, p1, r_nome)
+        v2 = val(res_op_periodos, p2, r_nome)
 
-        # Usa 2 casas decimais para Multas/Judiciais e 1 casa para os demais grupos
         casas = rub.get("casas_pct", 2 if (rub.get("eh_multas") or rub.get("eh_judiciais")) else 1)
-        pct1 = f"{(v1 / rec_p1 * 100):.{casas}f}%".replace(".", ",") if rec_p1 != 0 else "-"
-        pct2 = f"{(v2 / rec_p2 * 100):.{casas}f}%".replace(".", ",") if rec_p2 != 0 else "-"
+        _, pct1_txt = calc_ind(v1, rec_op_p1, casas)
+        _, pct2_txt = calc_ind(v2, rec_op_p2, casas)
 
         linhas_tabela.append([
             r_nome,
             contas_txt,
             formatar_moeda_brl(v1),
             formatar_moeda_brl(v2),
-            pct1,
-            pct2,
+            pct1_txt if rec_op_p1 != 0 else "-",
+            pct2_txt if rec_op_p2 != 0 else "-",
         ])
 
         nomes_graf.append(r_nome)
         vals_graf_p1.append(v1)
         vals_graf_p2.append(v2)
 
-    caminho_grafico = os.path.join(pasta_temp, f"{item['id']}_grafico.png")
-    grafico_ok = gerar_grafico_comparativo_contabil(
-        nomes_graf, vals_graf_p1, vals_graf_p2, p1, p2, caminho_grafico
+    caminho_graf_valores = os.path.join(pasta_temp, f"{item['id']}_valores.png")
+    graf_valores_ok = gerar_grafico_comparativo_contabil(
+        nomes_graf, vals_graf_p1, vals_graf_p2, p1, p2, caminho_graf_valores
     ) if algum_registro else None
+
+    # --- PÁGINA 2: 6 INDICADORES CONTÁBEIS (OPERADORA VS. SETOR) ---
+    definicao_indicadores = [
+        ("Sinistralidade (41 / 31+321)", "Sinistralidade", nome_assist, nome_receita, 1),
+        ("Desp. Administrativa / Contraprestacao", "Desp. Adm. / Rec.", nome_admin, nome_receita, 1),
+        ("Desp. Comercializacao / Contraprestacao", "Desp. Comerc. / Rec.", nome_comerc, nome_receita, 1),
+        ("Multas / Contraprestacao (466 / 31+321)", "Multas / Rec.", nome_multas, nome_receita, 2),
+        ("Multas / Desp. Administrativa (466 / 46)", "Multas / Desp. Adm.", nome_multas, nome_admin, 2),
+        ("Desp. Judiciais / Desp. Assistencial", "Judiciais / Assist.", nome_jud, nome_assist, 2),
+    ]
+
+    linhas_indicadores = []
+    nomes_ind_graf = []
+    serie_op_p1, serie_st_p1, serie_op_p2, serie_st_p2 = [], [], [], []
+
+    for nome_tab, nome_curto_graf, num_rub, den_rub, casas in definicao_indicadores:
+        v_op1, t_op1 = calc_ind(val(res_op_periodos, p1, num_rub), val(res_op_periodos, p1, den_rub), casas)
+        v_st1, t_st1 = calc_ind(val(res_setor_periodos, p1, num_rub), val(res_setor_periodos, p1, den_rub), casas)
+        v_op2, t_op2 = calc_ind(val(res_op_periodos, p2, num_rub), val(res_op_periodos, p2, den_rub), casas)
+        v_st2, t_st2 = calc_ind(val(res_setor_periodos, p2, num_rub), val(res_setor_periodos, p2, den_rub), casas)
+
+        linhas_indicadores.append([nome_tab, t_op1, t_st1, t_op2, t_st2])
+        nomes_ind_graf.append(nome_curto_graf)
+        serie_op_p1.append(v_op1)
+        serie_st_p1.append(v_st1)
+        serie_op_p2.append(v_op2)
+        serie_st_p2.append(v_st2)
+
+    caminho_graf_ind = os.path.join(pasta_temp, f"{item['id']}_indicadores_setor.png")
+    graf_ind_ok = gerar_grafico_indicadores_setor(
+        nomes_ind_graf, serie_op_p1, serie_st_p1, serie_op_p2, serie_st_p2, p1, p2, caminho_graf_ind
+    ) if algum_registro else None
+
+    # Valores formatados para KPIs e Resumo Executivo (Bloco 8)
+    sinist_op_p1_txt = linhas_indicadores[0][1]
+    sinist_st_p1_txt = linhas_indicadores[0][2]
+    sinist_op_p2_txt = linhas_indicadores[0][3]
+    sinist_st_p2_txt = linhas_indicadores[0][4]
 
     return {
         "id": item["id"],
@@ -1659,30 +1752,32 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
             "tem_dados": algum_registro,
             "periodo_1": p1,
             "periodo_2": p2,
+            # KPIs da Página 1 e Página 2
             "kpis": [
-                (f"CONTRAPRESTACAO ({p1})", formatar_moeda_brl(rec_p1) if algum_registro else "N/D"),
-                (f"CONTRAPRESTACAO ({p2})", formatar_moeda_brl(rec_p2) if algum_registro else "N/D"),
-                (f"SINISTRALIDADE ({p1})", sinist_p1),
-                (f"SINISTRALIDADE ({p2})", sinist_p2),
+                (f"CONTRAPRESTACAO ({p1})", formatar_moeda_brl(rec_op_p1) if algum_registro else "N/D"),
+                (f"CONTRAPRESTACAO ({p2})", formatar_moeda_brl(rec_op_p2) if algum_registro else "N/D"),
+                (f"SINISTRALIDADE OP. ({p2})", sinist_op_p2_txt),
+                (f"SINISTRALIDADE SETOR ({p2})", sinist_st_p2_txt),
             ],
+            # Dados da Página 1 (Valores em R$)
             "colunas": ["Rubrica Contabil", "Conta(s)", f"{p1} (R$)", f"{p2} (R$)", f"% Rec. {p1}", f"% Rec. {p2}"],
             "linhas": linhas_tabela,
-            "indicadores_multas": indicadores_multas,
-            "grafico": grafico_ok,
+            "grafico": graf_valores_ok,
+            # Dados da Página 2 (6 Indicadores: Operadora vs. Setor)
+            "colunas_indicadores": ["Indicador Contabil", f"Op. {p1}", f"Setor {p1}", f"Op. {p2}", f"Setor {p2}"],
+            "linhas_indicadores": linhas_indicadores,
+            "grafico_indicadores": graf_ind_ok,
             "resumo_executivo": (
-                f"Contraprestacao (31+321): {formatar_moeda_brl(rec_p1)} ({p1}) e "
-                f"{formatar_moeda_brl(rec_p2)} ({p2}). Sinistralidade (41): {sinist_p1} ({p1}) vs. {sinist_p2} ({p2}). "
-                f"Multas Adm. (466): {formatar_moeda_brl(multas_p1)} ({multas_rec_p1} da rec. / {multas_adm_p1} da adm. em {p1}) "
-                f"vs. {formatar_moeda_brl(multas_p2)} ({multas_rec_p2} da rec. / {multas_adm_p2} da adm. em {p2}). "
-                f"Desp. Judiciais: {formatar_moeda_brl(jud_p1)} ({jud_rec_p1} da rec. / {jud_assist_p1} da assist. em {p1}) vs. "
-                f"{formatar_moeda_brl(jud_p2)} ({jud_rec_p2} da rec. / {jud_assist_p2} da assist. em {p2})."
+                f"Contraprestacao: {formatar_moeda_brl(rec_op_p1)} ({p1}) e {formatar_moeda_brl(rec_op_p2)} ({p2}). "
+                f"Sinistralidade: {sinist_op_p1_txt} vs Setor {sinist_st_p1_txt} ({p1}); "
+                f"{sinist_op_p2_txt} vs Setor {sinist_st_p2_txt} ({p2}). "
+                f"Multas/Rec.: {linhas_indicadores[3][3]} vs Setor {linhas_indicadores[3][4]} ({p2}). "
+                f"Desp. Judiciais/Assist.: {linhas_indicadores[5][3]} vs Setor {linhas_indicadores[5][4]} ({p2})."
                 if algum_registro
                 else f"Nenhum lancamento contabil encontrado no DIOPS ({p1}/{p2}) para o REG_ANS {termo_op}."
             ),
         },
     }
-
-
 
 # ------------------------------------------------------------------------------
 # MOTOR 8: RESUMO ANUAL DE PLANILHA EXCEL LOCAL (ESTILO BOLETIM AZUL PETRÓLEO)
@@ -2099,16 +2194,19 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             caminho_grafico=conteudo.get("grafico_classif"),
         )
 
-    # --- 5. RENDERIZAÇÃO DE DEMONSTRAÇÕES CONTÁBEIS DIOPS (BOLETIM AZUL PETRÓLEO) ---
+    # --- 5. RENDERIZAÇÃO DE DEMONSTRAÇÕES CONTÁBEIS DIOPS (2 PÁGINAS BOLETIM AZUL PETRÓLEO) ---
     elif formato == "contabil_diops":
         p1_lbl = conteudo.get("periodo_1", "4T2025")
         p2_lbl = conteudo.get("periodo_2", "3T2026")
 
+        # ======================================================================
+        # PÁGINA 1 DE 2: COMPOSIÇÃO CONTÁBIL EM R$ E GRÁFICO DE VALORES
+        # ======================================================================
         desenhar_cabecalho_boletim_ans(
             pdf,
             titulo,
             subtitulo,
-            f"DIOPS | {p1_lbl} vs {p2_lbl}",
+            "DIOPS | Pagina 1 de 2 (Valores em R$)",
         )
         desenhar_kpi_strip_ans(pdf, y_top=25.5, kpis=conteudo.get("kpis", []))
 
@@ -2119,8 +2217,8 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             pdf.cell(277, 10, "Nenhum registro contabil encontrado para o REG_ANS informado nos arquivos DIOPS.")
             return
 
-        # Faixa de título da seção principal (Azul Gelo Suave + Filete Azul Petróleo)
-        y_sec = 43.0
+        # Faixa de título da seção principal (Página 1)
+        y_sec = 43.5
         pdf.set_fill_color(235, 244, 247)
         pdf.rect(10, y_sec, 277, 6.5, "F")
         pdf.set_fill_color(15, 92, 117)
@@ -2129,20 +2227,19 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         pdf.set_xy(14, y_sec + 0.7)
         pdf.set_font("Arial", "B", 9.2)
         pdf.set_text_color(15, 92, 117)
-        pdf.cell(270, 5, "Composicao Contabil por Rubrica (VL_SALDO_FINAL) e Participacao sobre Contraprestacao")
+        pdf.cell(270, 5, "1. Composicao Contabil por Rubrica (VL_SALDO_FINAL) e Participacao sobre Contraprestacao")
 
-        # Tabela comparativa à esquerda (largura total = 155 mm -> 38 + 22 + 30 + 30 + 17.5 + 17.5)
-        y_tab = y_sec + 8.5
+        # Tabela de valores em R$ à esquerda (largura total = 155 mm -> 38 + 22 + 30 + 30 + 17.5 + 17.5)
+        y_tab = y_sec + 9.0
         colunas = conteudo.get("colunas", [])
         linhas = conteudo.get("linhas", [])
         larguras_col = [38.0, 22.0, 30.0, 30.0, 17.5, 17.5]
-        h_row = 6.8
+        h_row = 9.0
 
-        # Cabeçalho da tabela principal em Azul Petróleo
         pdf.set_fill_color(15, 92, 117)
         pdf.set_draw_color(184, 212, 222)
         pdf.set_text_color(255, 255, 255)
-        pdf.set_font("Arial", "B", 6.8)
+        pdf.set_font("Arial", "B", 7.2)
 
         x_t = 10.0
         for idx_c, (c_nome, w_c) in enumerate(zip(colunas, larguras_col)):
@@ -2154,17 +2251,13 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
 
         y_r = y_tab + h_row
         for r_idx, row in enumerate(linhas):
-            # Destaca a primeira linha (Contraprestação) em Azul Claro Destaque
             if r_idx == 0:
                 pdf.set_fill_color(212, 232, 239)
-                pdf.set_font("Arial", "B", 7.4)
+                pdf.set_font("Arial", "B", 7.8)
                 pdf.set_text_color(11, 67, 86)
             else:
-                if r_idx % 2 == 1:
-                    pdf.set_fill_color(244, 249, 251)  # Zebra Azul Neve
-                else:
-                    pdf.set_fill_color(255, 255, 255)
-                pdf.set_font("Arial", "", 7.3)
+                pdf.set_fill_color(244, 249, 251) if r_idx % 2 == 1 else pdf.set_fill_color(255, 255, 255)
+                pdf.set_font("Arial", "", 7.6)
                 pdf.set_text_color(28, 46, 54)
 
             x_t = 10.0
@@ -2180,67 +2273,19 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
                 x_t += w_c
             y_r += h_row
 
-        # --- QUADRO DEDICADO: INDICADORES DE MULTAS E DESPESAS JUDICIAIS ---
-        ind_multas = conteudo.get("indicadores_multas", [])
-        if ind_multas:
-            y_m = y_r + 3.5
-            # Faixa de subtítulo do quadro de indicadores derivados (Azul Gelo Suave + Filete Azul Petróleo)
-            pdf.set_fill_color(235, 244, 247)
-            pdf.rect(10, y_m, 155.0, 5.6, "F")
-            pdf.set_fill_color(15, 92, 117)
-            pdf.rect(10, y_m, 2.0, 5.6, "F")
-
-            pdf.set_xy(14, y_m + 0.5)
-            pdf.set_font("Arial", "B", 8.0)
-            pdf.set_text_color(15, 92, 117)
-            pdf.cell(150, 4.6, "Indicadores de Multas Administrativas e Despesas Judiciais")
-
-            y_mt = y_m + 6.6
-            larguras_m = [95.0, 30.0, 30.0]
-            h_row_m = 6.4
-            cabs_m = ["Indicador Contabil", p1_lbl, p2_lbl]
-
-            # Cabeçalho da tabela inferior em Azul Petróleo
-            pdf.set_fill_color(15, 92, 117)
-            pdf.set_draw_color(184, 212, 222)
-            pdf.set_text_color(255, 255, 255)
-            pdf.set_font("Arial", "B", 7.0)
-
-            x_t = 10.0
-            for idx_c, (c_nome, w_c) in enumerate(zip(cabs_m, larguras_m)):
-                pdf.set_xy(x_t, y_mt)
-                txt_cab = f" {limpar_texto_pdf(c_nome)}" if idx_c == 0 else limpar_texto_pdf(c_nome)
-                pdf.cell(w_c, h_row_m, txt_cab, border=1, align="L" if idx_c == 0 else "C", fill=True)
-                x_t += w_c
-
-            y_mr = y_mt + h_row_m
-            for idx_m, row_m in enumerate(ind_multas):
-                pdf.set_fill_color(244, 249, 251) if idx_m % 2 == 0 else pdf.set_fill_color(255, 255, 255)
-                pdf.set_font("Arial", "B", 7.3)
-                pdf.set_text_color(28, 46, 54)
-
-                x_t = 10.0
-                for idx_c, (val_c, w_c) in enumerate(zip(row_m, larguras_m)):
-                    pdf.set_xy(x_t, y_mr)
-                    txt_val = f" {limpar_texto_pdf(val_c)}" if idx_c == 0 else limpar_texto_pdf(val_c)
-                    pdf.cell(w_c, h_row_m, txt_val, border=1, align="L" if idx_c == 0 else "C", fill=True)
-                    x_t += w_c
-                y_mr += h_row_m
-            y_r = y_mr
-
-        # Nota metodológica discreta abaixo dos quadros
-        pdf.set_xy(10, y_r + 2.5)
-        pdf.set_font("Arial", "I", 7.0)
+        # Nota metodológica da Página 1
+        pdf.set_xy(10, y_r + 5.0)
+        pdf.set_font("Arial", "I", 7.4)
         pdf.set_text_color(75, 92, 100)
         pdf.multi_cell(
             155,
-            3.6,
+            4.2,
             "Nota: Valores acumulados extraidos da variavel VL_SALDO_FINAL (DIOPS/ANS). "
             "Multas Adm. (466) integram o grupo 46. Desp. Judiciais somam contas de 9 digitos "
             "(411...7) e 8 digitos (4413_9_4).",
         )
 
-        # Gráfico comparativo à direita (x = 168 mm até 287 mm -> 119 mm de largura)
+        # Gráfico de valores absolutos à direita (x = 168 mm até 287 mm -> 119 mm)
         caminho_graf = conteudo.get("grafico")
         if caminho_graf and os.path.exists(caminho_graf):
             from PIL import Image
@@ -2251,86 +2296,91 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             x_g = 168.0 + (119.0 - w_mm) / 2.0
             _ = pdf.image(caminho_graf, x=x_g, y=y_tab, w=w_mm)
 
-    
-    # --- 6. RENDERIZAÇÃO DE BOLETIM EXCEL SIMPLES (AZUL PETRÓLEO) ---
-    elif formato == "boletim_excel_simples":
-        ano_lbl = conteudo.get("ano_alvo", "2025")
+        # ======================================================================
+        # PÁGINA 2 DE 2: INDICADORES CONTÁBEIS (OPERADORA VS. SETOR) + GRÁFICO
+        # ======================================================================
         desenhar_cabecalho_boletim_ans(
             pdf,
-            titulo,
+            f"{titulo} - Comparativo Setorial",
             subtitulo,
-            f"BASE INTERNA | {ano_lbl}",
+            "DIOPS | Pagina 2 de 2 (Indicadores vs. Setor)",
         )
-
-        if not conteudo.get("tem_dados"):
-            pdf.set_xy(10, 32)
-            pdf.set_font("Arial", "I", 10)
-            pdf.set_text_color(75, 92, 100)
-            pdf.cell(277, 10, limpar_texto_pdf(conteudo.get("mensagem", "Nenhum dado encontrado.")))
-            return
-
-        # Faixa superior com 4 cartões de KPI em Azul Petróleo
         desenhar_kpi_strip_ans(pdf, y_top=25.5, kpis=conteudo.get("kpis", []))
 
-        # Faixa de título da seção
-        y_sec = 44.0
+        # Faixa de título da seção (Página 2)
+        y_sec2 = 43.5
         pdf.set_fill_color(235, 244, 247)
-        pdf.rect(10, y_sec, 277, 6.5, "F")
+        pdf.rect(10, y_sec2, 277, 6.5, "F")
         pdf.set_fill_color(15, 92, 117)
-        pdf.rect(10, y_sec, 2.0, 6.5, "F")
+        pdf.rect(10, y_sec2, 2.0, 6.5, "F")
 
-        pdf.set_xy(14, y_sec + 0.7)
+        pdf.set_xy(14, y_sec2 + 0.7)
         pdf.set_font("Arial", "B", 9.2)
         pdf.set_text_color(15, 92, 117)
-        pdf.cell(270, 5, f"Consolidacao dos Indicadores Internos - Competencia {ano_lbl}")
+        pdf.cell(270, 5, f"2. Indicadores Contabeis: Operadora Selecionada vs. Media Ponderada do Setor ({p1_lbl} e {p2_lbl})")
 
-        # Tabela simples centralizada na largura total da página (277 mm)
-        y_tab = y_sec + 9.0
-        colunas = conteudo.get("colunas", [])
-        linhas = conteudo.get("linhas", [])
-        larguras_col = [117.0, 45.0, 45.0, 70.0]
-        h_row = 8.5
+        # Tabela comparativa ampla à esquerda (largura total = 144 mm -> 64 + 20 + 20 + 20 + 20)
+        y_tab2 = y_sec2 + 9.0
+        cols_ind = conteudo.get("colunas_indicadores", [])
+        linhas_ind = conteudo.get("linhas_indicadores", [])
+        larguras_ind = [64.0, 20.0, 20.0, 20.0, 20.0]
+        h_row_ind = 10.0
 
-        # Cabeçalho da tabela em Azul Petróleo
         pdf.set_fill_color(15, 92, 117)
         pdf.set_draw_color(184, 212, 222)
         pdf.set_text_color(255, 255, 255)
-        pdf.set_font("Arial", "B", 8.5)
+        pdf.set_font("Arial", "B", 7.4)
 
         x_t = 10.0
-        for idx_c, (c_nome, w_c) in enumerate(zip(colunas, larguras_col)):
-            pdf.set_xy(x_t, y_tab)
-            alinhamento = "L" if idx_c == 0 else ("C" if idx_c in (1, 2) else "R")
-            txt_cab = f"  {limpar_texto_pdf(c_nome)}" if idx_c == 0 else (f"{limpar_texto_pdf(c_nome)}  " if alinhamento == "R" else limpar_texto_pdf(c_nome))
-            pdf.cell(w_c, h_row, txt_cab, border=1, align=alinhamento, fill=True)
+        for idx_c, (c_nome, w_c) in enumerate(zip(cols_ind, larguras_ind)):
+            pdf.set_xy(x_t, y_tab2)
+            txt_cab = f" {limpar_texto_pdf(c_nome)}" if idx_c == 0 else limpar_texto_pdf(c_nome)
+            pdf.cell(w_c, h_row_ind, txt_cab, border=1, align="L" if idx_c == 0 else "C", fill=True)
             x_t += w_c
 
-        # Linhas de dados + linha de Total destacada
-        y_r = y_tab + h_row
-        for r_idx, row in enumerate(linhas):
-            eh_total = (r_idx == len(linhas) - 1)
-            if eh_total:
-                pdf.set_fill_color(212, 232, 239)
-                pdf.set_font("Arial", "B", 8.5)
-                pdf.set_text_color(11, 67, 86)
-            else:
-                pdf.set_fill_color(244, 249, 251) if r_idx % 2 == 1 else pdf.set_fill_color(255, 255, 255)
-                pdf.set_font("Arial", "", 8.5)
-                pdf.set_text_color(28, 46, 54)
+        y_r2 = y_tab2 + h_row_ind
+        for r_idx, row in enumerate(linhas_ind):
+            pdf.set_fill_color(244, 249, 251) if r_idx % 2 == 1 else pdf.set_fill_color(255, 255, 255)
+            pdf.set_text_color(28, 46, 54)
 
             x_t = 10.0
-            for idx_c, (val_c, w_c) in enumerate(zip(row, larguras_col)):
-                pdf.set_xy(x_t, y_r)
-                alinhamento = "L" if idx_c == 0 else ("C" if idx_c in (1, 2) else "R")
-                txt_val = limpar_texto_pdf(val_c)
-                if idx_c == 0:
-                    txt_val = f"  {txt_val}"
-                elif alinhamento == "R":
-                    txt_val = f"{txt_val}  "
-                pdf.cell(w_c, h_row, txt_val, border=1, align=alinhamento, fill=True)
-                x_t += w_c
-            y_r += h_row
+            for idx_c, (val_c, w_c) in enumerate(zip(row, larguras_ind)):
+                pdf.set_xy(x_t, y_r2)
+                # Destaca as colunas da Operadora em negrito azul e as do Setor em fonte regular
+                eh_col_op = idx_c in (0, 1, 3)
+                pdf.set_font("Arial", "B" if eh_col_op else "", 7.5)
+                if idx_c in (1, 3):
+                    pdf.set_text_color(15, 92, 117)
+                else:
+                    pdf.set_text_color(28, 46, 54)
 
+                txt_val = f" {limpar_texto_pdf(val_c)}" if idx_c == 0 else limpar_texto_pdf(val_c)
+                pdf.cell(w_c, h_row_ind, txt_val, border=1, align="L" if idx_c == 0 else "C", fill=True)
+                x_t += w_c
+            y_r2 += h_row_ind
+
+        # Nota metodológica da Página 2
+        pdf.set_xy(10, y_r2 + 5.0)
+        pdf.set_font("Arial", "I", 7.4)
+        pdf.set_text_color(75, 92, 100)
+        pdf.multi_cell(
+            144,
+            4.2,
+            "Nota Metodologica: A media do setor representa o indicador agregado (media ponderada) "
+            "calculado sobre a soma total das contas de todas as operadoras presentes na base DIOPS "
+            "de cada trimestre.",
+        )
+
+        # Gráfico comparativo de indicadores à direita (x = 158 mm até 287 mm -> 129 mm)
+        caminho_graf_ind = conteudo.get("grafico_indicadores")
+        if caminho_graf_ind and os.path.exists(caminho_graf_ind):
+            from PIL import Image
+            with Image.open(caminho_graf_ind) as im:
+                w_px, h_px = im.size
+            escala = min(129.0 / w_px, 145.0 / h_px)
+            w_mm = w_px * escala
+            x_g2 = 158.0 + (129.0 - w_mm) / 2.0
+            _ = pdf.image(caminho_graf_ind, x=x_g2, y=y_tab2, w=w_mm)
 
 
 # ==============================================================================
