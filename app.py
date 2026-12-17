@@ -1277,7 +1277,7 @@ def executar_motor_csv_nip(item, termo_op, pasta_temp, mes_ini_param=None, ano_i
     if ym_ini > ym_fim:
         ym_ini, ym_fim = ym_fim, ym_ini
 
-    anos_necessarios = [ano for ano in sorted(urls_por_ano.keys()) if a_ini <= ano <= a_fim]
+    anos_necessarios = [ano for ano in sorted(urls_por_ano.keys()) if a_ini <= int(ano) <= a_fim]
     dfs = []
 
     for ano in anos_necessarios:
