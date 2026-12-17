@@ -3385,7 +3385,7 @@ def _executar_orquestracao_bloco7(
 
             for passo, (idx_original, item) in enumerate(ordem_execucao):
                 # Reserva até 85% da barra para o processamento de todos os motores
-                pct_inicio = round((passo / total_etapas) * 0.85, 2)
+                pct_inicio = max(0.02, round((passo / total_etapas) * 0.85, 2))
                 barra_progresso.progress(
                     pct_inicio,
                     text=f"Processando ({passo + 1}/{total_etapas}): {item['nome_menu']}...",
@@ -3486,9 +3486,9 @@ if st.button("Gerar Relatório", type="primary"):
         termo = registro.strip()
         plano_datas = gerar_plano_datas(mes_ini, ano_ini, mes_fim, ano_fim)
 
-        # Instancia a barra de progresso limpa em verde ANS
+        # Instancia a barra de progresso limpa em verde ANS já iniciando em 1%
         barra_progresso = BarraProgressoLimpa()
-        barra_progresso.progress(0, text="Iniciando geração do relatório...")
+        barra_progresso.progress(0.01, text="Iniciando geração do relatório...")
 
         try:
             pdf_bytes, pdf_exec_bytes = _executar_orquestracao_bloco7(
