@@ -2217,46 +2217,48 @@ def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
     # --- INFORMAÇÃO 2: MATRIZ DE_TIPO_PENALIDADE (LINHAS) x ANO_DEC (COLUNAS) ---
     matriz_2 = _montar_matriz_unica_sanc(df_op, "_PENALIDADE", "_ANO_DEC", "_DEM", "Tipo de Penalidade")
 
-    # --- INFORMAÇÃO 3: TABELA TOTAL DE MULTAS (VL_MULTA) POR ANO_DEC ---
-    soma_multa_ano = df_op.groupby("_ANO_DEC")["_VL_MULTA"].sum()
-    qtd_dem_dec = df_op.groupby("_ANO_DEC")["_DEM"].nunique()
-    anos_dec_ord = sorted(
-        soma_multa_ano.index.tolist(),
-        key=lambda x: (1, str(x)) if not str(x).isdigit() else (0, int(x)),
-    )
-
-    linhas_tab_multas = []
-    total_multas_geral = 0.0
-    for ano_d in anos_dec_ord:
-        v_ano = float(soma_multa_ano.get(ano_d, 0.0))
-        q_ano = int(qtd_dem_dec.get(ano_d, 0))
-        total_multas_geral += v_ano
-        linhas_tab_multas.append([
-            str(ano_d),
-            f"{q_ano:,}".replace(",", "."),
-            formatar_moeda_brl(v_ano),
-        ])
-
-    total_demandas_unicas = int(df_op["_DEM"].nunique())
-    linhas_tab_multas.append([
-        "Total",
-        f"{total_demandas_unicas:,}".replace(",", "."),
-        formatar_moeda_brl(total_multas_geral),
-    ])
-    tabela_3 = {"colunas": ["Ano Decisao", "Demandas Unicas", "Total Multas (R$)"], "linhas": linhas_tab_multas}
-
-    # --- INFORMAÇÃO 4: SÉRIES DOS 2 GRÁFICOS POR ANO DE DECISÃO (APENAS ANOS NUMÉRICOS) ---
+    # --- INFORMAÇÃO 3: TABELA TOTAL DE MULTAS (VL_MULTA) POR ANO_DEC (APENAS ANOS NUMÉRICOS) ---
     pen_norm = df_op["_PENALIDADE"].apply(
         lambda x: unicodedata.normalize("NFKD", x).encode("ASCII", "ignore").decode("ASCII").upper().strip()
     )
     mask_pecuniaria = pen_norm == "MULTA PECUNIARIA"
+
+    soma_multa_ano = df_op.groupby("_ANO_DEC")["_VL_MULTA"].sum()
+    qtd_pec_por_ano = df_op[mask_pecuniaria].groupby("_ANO_DEC")["_DEM"].nunique()
+
+    # Mantém exclusivamente os anos numéricos (remove 'S/ Inf.') ordenados cronologicamente
+    anos_dec_num = sorted([a for a in soma_multa_ano.index.tolist() if str(a).isdigit()], key=int)
+
+    linhas_tab_multas = []
+    total_multas_anos = 0.0
+    total_pec_anos = 0
+
+    for ano_d in anos_dec_num:
+        v_ano = float(soma_multa_ano.get(ano_d, 0.0))
+        q_pec_ano = int(qtd_pec_por_ano.get(ano_d, 0))
+        total_multas_anos += v_ano
+        total_pec_anos += q_pec_ano
+        linhas_tab_multas.append([
+            str(ano_d),
+            f"{q_pec_ano:,}".replace(",", "."),
+            formatar_moeda_brl(v_ano),
+        ])
+
+    # Linha final consolidada somando apenas os anos listados
+    linhas_tab_multas.append([
+        "Total",
+        f"{total_pec_anos:,}".replace(",", "."),
+        formatar_moeda_brl(total_multas_anos),
+    ])
+    tabela_3 = {"colunas": ["Ano Decisao", "Multa Pecuniaria", "Total Multas (R$)"], "linhas": linhas_tab_multas}
+
+    # --- INFORMAÇÃO 4: SÉRIES DOS 2 GRÁFICOS POR ANO DE DECISÃO ---
+    total_demandas_unicas = int(df_op["_DEM"].nunique())
     total_pecuniarias = int(df_op.loc[mask_pecuniaria, "_DEM"].nunique())
     pct_pecuniaria = (total_pecuniarias / total_demandas_unicas * 100.0) if total_demandas_unicas > 0 else 0.0
 
-    qtd_pec_por_ano = df_op[mask_pecuniaria].groupby("_ANO_DEC")["_DEM"].nunique()
-    anos_graf = [a for a in anos_dec_ord if str(a).isdigit()]
-    qtds_graf_pec = [int(qtd_pec_por_ano.get(a, 0)) for a in anos_graf]
-    vals_graf_mi = [float(soma_multa_ano.get(a, 0.0)) / 1_000_000.0 for a in anos_graf]
+    qtds_graf_pec = [int(qtd_pec_por_ano.get(a, 0)) for a in anos_dec_num]
+    vals_graf_mi = [float(soma_multa_ano.get(a, 0.0)) / 1_000_000.0 for a in anos_dec_num]
 
     # Libera o DataFrame filtrado da operadora antes de renderizar os gráficos
     del df_op, pen_norm
@@ -2265,21 +2267,21 @@ def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
     caminho_graf_linha = os.path.join(pasta_temp, f"{item['id']}_linha_pecuniaria.png")
     caminho_graf_barras = os.path.join(pasta_temp, f"{item['id']}_barras_multas.png")
     graf_linha_ok, graf_barras_ok = _gerar_graficos_multas_sanc(
-        anos_graf, qtds_graf_pec, vals_graf_mi, caminho_graf_linha, caminho_graf_barras
+        anos_dec_num, qtds_graf_pec, vals_graf_mi, caminho_graf_linha, caminho_graf_barras
     )
 
     return {
         "id": item["id"],
         "formato": "boletim_multas_local",
         "titulo": item.get("titulo_pdf", "Processos Sancionadores e Multas ANS"),
-        "subtitulo": f"Operadora: {termo_op} | Fonte: Base Interna ANS | Demandas Unicas (NU_DEMANDA): {total_demandas_unicas:,}".replace(",", "."),
+        "subtitulo": f"Operadora: {termo_op} | Fonte: Base Interna ANS | Total de Processos: {total_demandas_unicas:,}".replace(",", "."),
         "conteudo": {
             "tem_dados": True,
             "kpis": [
-                ("DEMANDAS UNICAS (NU_DEMANDA)", f"{total_demandas_unicas:,}".replace(",", ".")),
+                ("TOTAL DE PROCESSOS", f"{total_demandas_unicas:,}".replace(",", ".")),
                 ("MULTAS PECUNIARIAS (QTD)", f"{total_pecuniarias:,}".replace(",", ".")),
                 ("% MULTAS PECUNIARIAS", f"{pct_pecuniaria:.1f}%".replace(".", ",")),
-                ("VALOR TOTAL DE MULTAS", formatar_moeda_brl(total_multas_geral)),
+                ("VALOR TOTAL DE MULTAS", formatar_moeda_brl(total_multas_anos)),
             ],
             "matriz_1": matriz_1,
             "matriz_2": matriz_2,
@@ -2287,13 +2289,11 @@ def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
             "grafico_linha": graf_linha_ok,
             "grafico_barras": graf_barras_ok,
             "resumo_executivo": (
-                f"Base Interna: {total_demandas_unicas:,} demandas unicas, sendo {total_pecuniarias:,} "
-                f"Multas Pecuniarias ({pct_pecuniaria:.1f}%). Total de multas aplicadas: {formatar_moeda_brl(total_multas_geral)}."
+                f"Base Interna: {total_demandas_unicas:,} processos unicos, sendo {total_pecuniarias:,} "
+                f"Multas Pecuniarias ({pct_pecuniaria:.1f}%). Total de multas aplicadas: {formatar_moeda_brl(total_multas_anos)}."
             ).replace(",", "."),
         },
     }
-
-
 
 # ==============================================================================
 # BLOCO 6: RENDERIZADOR UNIVERSAL DE PDF (IMAGENS, TEXTOS, TABELAS E BOLETINS)
@@ -2502,7 +2502,7 @@ def desenhar_tabela_matriz_ans(pdf, x_ini, y_ini, largura_total, altura_max, tit
                 if len(txt_v) > max_chars:
                     txt_v = txt_v[: max_chars - 2] + ".."
                 txt_v = f" {txt_v}"
-            pdf.cell(w_c, h_row, txt_v, border=1, align="L" if idx_c == 0 else "R", fill=True)
+            pdf.cell(w_c, h_row, txt_v, border=1, align="L" if idx_c == 0 else "C", fill=True)
             x_cur += w_c
         y_r += h_row
 
@@ -2857,12 +2857,14 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
 
     # --- 6. RENDERIZAÇÃO DE PROCESSOS SANCIONADORES / MULTAS (2 PÁGINAS AZUL PETRÓLEO) ---
     elif formato == "boletim_multas_local":
-        # PÁGINA 1 DE 2: KPIs + MATRIZ 1 (ANO DEMANDA x ANO AUTO) + TABELA 3 (MULTAS POR ANO DECISÃO)
+        # ======================================================================
+        # PÁGINA 1 DE 2: KPIs + MATRIZ 1 (ANO DEMANDA x AUTO) + MATRIZ 2 (PENALIDADES)
+        # ======================================================================
         desenhar_cabecalho_boletim_ans(
             pdf,
             titulo,
             subtitulo,
-            "Sancionador | Pagina 1 de 2 (Matrizes e Multas)",
+            "Sancionador | Pagina 1 de 2 (Processos e Multas)",
         )
         desenhar_kpi_strip_ans(pdf, y_top=25.5, kpis=conteudo.get("kpis", []))
 
@@ -2873,51 +2875,53 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             pdf.cell(277, 10, limpar_texto_pdf(conteudo.get("mensagem", "Sem dados na base local.")))
             return
 
-        # Esquerda (x=10, w=182): Informação 1 - Matriz ANO_DEMANDA x ANO_AUTO
+        # Esquerda (x=10, w=146): Informação 1 - Matriz ANO_DEMANDA x ANO_AUTO
         desenhar_tabela_matriz_ans(
             pdf,
             x_ini=10.0,
             y_ini=43.0,
-            largura_total=182.0,
+            largura_total=146.0,
             altura_max=152.0,
-            titulo_sec="1. Demandas Unicas (NU_DEMANDA): Ano da Demanda x Ano do Auto",
+            titulo_sec="1. Total de Processos: Ano da Demanda x Ano do Auto",
             tabela_dict=conteudo.get("matriz_1", {}),
-            largura_primeira_col=34.0,
+            largura_primeira_col=28.0,
         )
 
-        # Direita (x=196, w=91): Informação 3 - Total de Multas (VL_MULTA) por ANO_DEC
+        # Direita (x=160, w=127): Informação 2 - Matriz DE_TIPO_PENALIDADE x ANO_DEC
         desenhar_tabela_matriz_ans(
             pdf,
-            x_ini=196.0,
+            x_ini=160.0,
             y_ini=43.0,
-            largura_total=91.0,
+            largura_total=127.0,
             altura_max=152.0,
+            titulo_sec="2. Total de Processos por Tipo de Penalidade e Ano Decisao",
+            tabela_dict=conteudo.get("matriz_2", {}),
+            largura_primeira_col=48.0,
+        )
+
+        # ======================================================================
+        # PÁGINA 2 DE 2: TABELA 3 (TOTAL DE MULTAS) + 2 GRÁFICOS EVOLUTIVOS
+        # ======================================================================
+        desenhar_cabecalho_boletim_ans(
+            pdf,
+            f"{titulo} - Multas e Evolucao",
+            subtitulo,
+            "Sancionador | Pagina 2 de 2 (Processos e Multas)",
+        )
+
+        # Esquerda (x=10, w=94): Informação 3 - Total de Multas (VL_MULTA) por ANO_DEC
+        desenhar_tabela_matriz_ans(
+            pdf,
+            x_ini=10.0,
+            y_ini=27.0,
+            largura_total=94.0,
+            altura_max=165.0,
             titulo_sec="3. Total de Multas (R$) por Ano Decisao",
             tabela_dict=conteudo.get("tabela_3", {}),
             largura_primeira_col=24.0,
         )
 
-        # PÁGINA 2 DE 2: MATRIZ 2 (PENALIDADE x ANO DECISÃO) + 2 GRÁFICOS LADO A LADO
-        desenhar_cabecalho_boletim_ans(
-            pdf,
-            f"{titulo} - Penalidades e Evolucao",
-            subtitulo,
-            "Sancionador | Pagina 2 de 2 (Penalidades e Graficos)",
-        )
-
-        # Topo (y=26, h=86): Informação 2 - Matriz DE_TIPO_PENALIDADE x ANO_DEC
-        desenhar_tabela_matriz_ans(
-            pdf,
-            x_ini=10.0,
-            y_ini=26.0,
-            largura_total=277.0,
-            altura_max=86.0,
-            titulo_sec="2. Demandas Unicas por Tipo de Penalidade e Ano de Decisao",
-            tabela_dict=conteudo.get("matriz_2", {}),
-            largura_primeira_col=78.0,
-        )
-
-        # Base (y=115, h=82): Informação 4 - 2 Gráficos lado a lado (Linha à esquerda, Barras à direita)
+        # Direita (x=108 até 287 -> w=179): Informação 4 - 2 Gráficos empilhados ou lado a lado
         from PIL import Image
         graf_linha = conteudo.get("grafico_linha")
         graf_barras = conteudo.get("grafico_barras")
@@ -2925,16 +2929,16 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         if graf_linha and os.path.exists(graf_linha):
             with Image.open(graf_linha) as im:
                 w_px, h_px = im.size
-            esc = min(135.0 / w_px, 80.0 / h_px)
+            esc = min(175.0 / w_px, 80.0 / h_px)
             w_mm = w_px * esc
-            _ = pdf.image(graf_linha, x=10.0 + (135.0 - w_mm) / 2.0, y=116.0, w=w_mm)
+            _ = pdf.image(graf_linha, x=110.0 + (175.0 - w_mm) / 2.0, y=27.0, w=w_mm)
 
         if graf_barras and os.path.exists(graf_barras):
             with Image.open(graf_barras) as im:
                 w_px, h_px = im.size
-            esc = min(135.0 / w_px, 80.0 / h_px)
+            esc = min(175.0 / w_px, 80.0 / h_px)
             w_mm = w_px * esc
-            _ = pdf.image(graf_barras, x=152.0 + (135.0 - w_mm) / 2.0, y=116.0, w=w_mm)
+            _ = pdf.image(graf_barras, x=110.0 + (175.0 - w_mm) / 2.0, y=113.0, w=w_mm)
 
 
 # ==============================================================================
