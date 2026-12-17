@@ -943,6 +943,7 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
         "titulo": cap_cfg.get("titulo_pdf", item["titulo_pdf"]),
         "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
         "conteudo": caminho_extra,
+        "url_fonte": item["config"]["url"],
         "resumo_tela": capturar_texto_powerbi(page) if "capturar_texto_powerbi" in globals() else []
     }
 
@@ -1047,7 +1048,7 @@ def executar_motor_site(page, item, termo_op, pasta_temp, estado_nav):
         "titulo": item["titulo_pdf"],
         "subtitulo": f"Referencia: {termo_op} | Fonte: Site Publico",
         "conteudo": caminho_img,
-        "url_fonte": cfg["url"]
+        "url_fonte": cfg["url"],
     }
 
 # ------------------------------------------------------------------------------
@@ -1118,11 +1119,11 @@ def executar_motor_tabela_dados(item, termo_op):
         "formato": "tabela",
         "titulo": item["titulo_pdf"],
         "subtitulo": f"Operadora: {termo_op} | Total de registros exibidos: {len(df)}",
+        "url_fonte": cfg["url"],
         "conteudo": {
             "colunas": list(df.columns),
             "linhas": df.astype(str).values.tolist()
-        },
-        "url_fonte": cfg["url"]
+        }        
     }
 
 # ------------------------------------------------------------------------------
@@ -1161,12 +1162,12 @@ def executar_motor_pdf_tabela(item):
         "formato": "tabela",
         "titulo": item["titulo_pdf"],
         "subtitulo": "Fonte: Relatorio Anual de Gestao ANS 2025 (Tabela 4.15 - Pag. 122)",
+        "url_fonte": cfg["url"],
         "conteudo": {
             "texto_intro": texto_intro,
             "colunas": colunas,
             "linhas": linhas
-        },
-        "url_fonte": cfg["url"]
+        }        
     }
 
 # ------------------------------------------------------------------------------
@@ -1472,6 +1473,7 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
         "formato": "estatisticas_nip",
         "titulo": item.get("titulo_pdf", "PDA da NIP - Perfil Demografico, Contratacao e Classificacao"),
         "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_txt} | Demandas Unicas (NR_DEMANDA): {total_demandas:,}".replace(",", "."),
+        "url_fonte": cfg["url"],
         "conteudo": {
             "total_demandas": total_demandas,
             "tabela_idade": res_idade["tabela"], "grafico_idade": res_idade["grafico"], "lider_idade": res_idade["lider"],
@@ -1482,8 +1484,7 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
             "tabela_classif": res_classif["tabela"], "grafico_classif": res_classif["grafico"], "lider_classif": res_classif["lider"],
             "pct_inativa": pct_inativa,
             "pct_nucleo": pct_nucleo,
-        },
-        "url_fonte": cfg["url"]
+        }        
     }
 
 # ------------------------------------------------------------------------------
@@ -1920,6 +1921,7 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
         "formato": "contabil_diops",
         "titulo": item.get("titulo_pdf", "Demonstracoes Contabeis (DIOPS) - Receitas e Despesas"),
         "subtitulo": f"Operadora (REG_ANS): {termo_op} | Fontes: Dados Abertos ANS ({p1} e {p2})",
+        "url_fonte": "https://ans.gov.br",
         "conteudo": {
             "tem_dados": algum_registro,
             "periodo_1": p1,
@@ -1954,8 +1956,7 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
                 if algum_registro
                 else f"Nenhum lancamento contabil encontrado no DIOPS ({p1}/{p2}) para o REG_ANS {termo_op}."
             ),
-        },
-        "url_fonte": cfg["url"],
+        }    
     }
 
 
