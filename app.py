@@ -1259,10 +1259,11 @@ def montar_tabela_e_grafico_pda(serie_categorica, ordem_fixa, titulo_grafico, ca
     }
 
 def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp):
-    """Processa os Dados Abertos NIP (PDA) por NR_DEMANDA único em 4 dimensões."""
+    """Processa os Dados Abertos NIP (PDA) por NR_DEMANDA único em 4 dimensões com baixo uso de RAM."""
     cfg = item["config"]
     urls_por_ano = cfg.get("urls_por_ano", {})
 
+    # 1. Define os anos e o intervalo numérico AAAAMM conforme a seleção da interface
     if usar_padrao:
         anos_alvo = sorted(urls_por_ano.keys(), key=lambda x: int(x))[-1:]
         dt_ini_num, dt_fim_num = None, None
@@ -1284,16 +1285,47 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
     termo_upper = termo_op.strip().upper()
     dfs_filtrados = []
 
+    # 2. Conjunto de colunas necessárias (descarta colunas longas na leitura e reduz ~70% da RAM)
+    colunas_candidatas_nip = {
+        "REGISTRO_OPERADORA", "CD_OPERADORA", "REG_ANS",
+        "NOME_OPERADORA", "RAZAO_SOCIAL", "NO_RAZAO_SOCIAL",
+        "NR_DEMANDA", "NUMERO_DEMANDA", "ID_DEMANDA",
+        "ANO_REFERENCIA", "ANO",
+        "MES_REFERENCIA", "MES",
+        "COMPETENCIA", "DT_NOTIFICACAO", "DATA_NOTIFICACAO", "ANO_MES",
+        "IDADE_BENEFICIARIO", "IDADE",
+        "SEXO_BENEFICIARIO", "SEXO",
+        "TIPO_PLANO_CONTRATADO", "CONTRATACAO", "TIPO_CONTRATACAO",
+        "CLASSIFICACAO_NIP", "CLASSIFICACAO",
+    }
+    filtro_colunas_nip = lambda col: re.sub(r"[^A-Z0-9_]", "", col.strip().upper()) in colunas_candidatas_nip
+
+    # 3. Lê cada CSV anual carregando apenas as colunas mapeadas e filtra em memória
     for ano in anos_alvo:
         url_csv = urls_por_ano.get(ano)
         if not url_csv:
             continue
+
         # Tenta UTF-8 primeiro para preservar acentos nativos (NÚCLEO, EXCEÇÃO, Adesão)
         try:
-            df_ano = pd.read_csv(url_csv, sep=";", encoding="utf-8", dtype=str, low_memory=False)
+            df_ano = pd.read_csv(
+                url_csv,
+                sep=";",
+                encoding="utf-8",
+                dtype=str,
+                usecols=filtro_colunas_nip,
+                low_memory=False,
+            )
         except Exception:
             try:
-                df_ano = pd.read_csv(url_csv, sep=";", encoding="latin-1", dtype=str, low_memory=False)
+                df_ano = pd.read_csv(
+                    url_csv,
+                    sep=";",
+                    encoding="latin-1",
+                    dtype=str,
+                    usecols=filtro_colunas_nip,
+                    low_memory=False,
+                )
             except Exception:
                 continue
 
@@ -1303,7 +1335,7 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
         if not col_dem:
             continue
 
-        # 1. Filtro por operadora (código normalizado sem zeros à esquerda ou razão social)
+        # Filtra pela operadora (código normalizado sem zeros à esquerda ou razão social)
         mask_op = pd.Series(False, index=df_ano.index)
         if termo_digits and col_reg:
             reg_norm = df_ano[col_reg].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.lstrip("0")
@@ -1315,7 +1347,7 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
         if df_sub.empty:
             continue
 
-        # 2. Filtro por período usando ANO_REFERENCIA e MES_REFERENCIA (AAAAMM)
+        # Filtra pelo período AAAAMM usando ANO_REFERENCIA e MES_REFERENCIA
         if dt_ini_num and dt_fim_num:
             col_ano_ref = encontrar_coluna_csv(df_sub, ["ANO_REFERENCIA", "ANO"])
             col_mes_ref = encontrar_coluna_csv(df_sub, ["MES_REFERENCIA", "MES"])
@@ -1340,6 +1372,7 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
         if not df_sub.empty:
             dfs_filtrados.append(df_sub)
 
+    # 4. Consolida os anos e remove duplicidades pelo número único da demanda (NR_DEMANDA)
     if dfs_filtrados:
         df_total = pd.concat(dfs_filtrados, ignore_index=True)
         col_dem = encontrar_coluna_csv(df_total, ["NR_DEMANDA", "NUMERO_DEMANDA", "ID_DEMANDA"])
@@ -1349,6 +1382,7 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
 
     total_demandas = len(df_unicos)
 
+    # 5. Extrai e limpa as 4 dimensões categóricas
     if total_demandas > 0:
         col_idade = encontrar_coluna_csv(df_unicos, ["IDADE_BENEFICIARIO", "IDADE"])
         col_sexo = encontrar_coluna_csv(df_unicos, ["SEXO_BENEFICIARIO", "SEXO"])
@@ -1369,11 +1403,10 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
     res_plano = montar_tabela_e_grafico_pda(s_plano, None, "Distribuicao por Tipo de Plano Contratado (NR_DEMANDA)", os.path.join(pasta_temp, f"{item['id']}_plano.png"), total_demandas)
     res_classif = montar_tabela_e_grafico_pda(s_classif, None, "Distribuicao por Classificacao NIP (NR_DEMANDA)", os.path.join(pasta_temp, f"{item['id']}_classif.png"), total_demandas)
 
-    # Helper interno leve para somar o percentual de categorias específicas sem acento
+    # 6. Calcula os percentuais específicos dos cartões (normalizando acentos com unicodedata)
     def calcular_pct_categoria(serie, alvos_sem_acento):
         if total_demandas <= 0 or serie.empty:
             return "0,0%"
-        # Remove acentos e converte para maiúsculas apenas uma vez na série
         s_norm = (
             serie.astype(str)
             .apply(lambda x: unicodedata.normalize("NFKD", x).encode("ASCII", "ignore").decode("ASCII"))
@@ -1384,7 +1417,6 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
         pct = (qtd / total_demandas) * 100.0
         return f"{pct:.1f}%".replace(".", ",")
 
-    # Calcula os percentuais exatos para os cartões das Páginas 1 e 2
     pct_feminino = calcular_pct_categoria(s_sexo, {"F", "FEMININO"})
     pct_masculino = calcular_pct_categoria(s_sexo, {"M", "MASCULINO"})
     pct_inativa = calcular_pct_categoria(s_classif, {"INATIVA"})
