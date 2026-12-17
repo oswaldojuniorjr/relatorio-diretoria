@@ -240,6 +240,7 @@ CATALOGO_RELATORIO = [
         "config": {
             "url": URL_PAINEL_TIR,
             "pagina": 7,                                   # Navega até a página 7 de 8 ("Visão por Operadora")
+            "modo_rapido": True,                           # Ativa abertura inteligente e troca rápida de páginas
             "regra_operadora": "padrao_busca_texto",       # Abre slicer 'Operadora:', digita registro e seleciona
             "regra_periodo": "arvore_ano_mes",             # Abre 'Período desejado' e marca os meses
             "params_periodo": {
@@ -430,26 +431,32 @@ def gerar_plano_datas(m_ini, a_ini, m_fim, a_fim):
 # ------------------------------------------------------------------------------
 # 4.1 REGRAS DE SELEÇÃO DE OPERADORA
 # ------------------------------------------------------------------------------
+
 def regra_op_padrao_busca_texto(page, termo_busca, config):
     """Abre o slicer 'Operadora', digita o registro/nome e seleciona o resultado."""
+    rapido = config.get("modo_rapido", False)
     titulo_slicer = config.get("titulo_slicer_operadora", "Operadora")
     slicer_operadora = page.locator("div.slicer-container", has_text=re.compile(titulo_slicer, re.I)).first
     if slicer_operadora.is_visible():
         slicer_operadora.locator("div.slicer-dropdown-menu").first.click()
     else:
         page.locator("div.slicer-dropdown-menu").nth(0).click()
-    page.wait_for_timeout(1000)
+    page.wait_for_timeout(600 if rapido else 1000)
 
     caixa_busca = page.locator("input.searchInput:visible").first
     if caixa_busca.is_visible():
         caixa_busca.click()
-        page.wait_for_timeout(200)
+        page.wait_for_timeout(150 if rapido else 200)
         caixa_busca.fill("")
-        caixa_busca.type(termo_busca, delay=40)
+        if rapido:
+            # Preenchimento instantâneo em modo rápido
+            caixa_busca.fill(termo_busca)
+        else:
+            caixa_busca.type(termo_busca, delay=40)
     else:
-        page.keyboard.type(termo_busca, delay=40)
+        page.keyboard.type(termo_busca, delay=20 if rapido else 40)
 
-    page.wait_for_timeout(1500)
+    page.wait_for_timeout(1000 if rapido else 1500)
 
     item_filtrado = page.locator("div.slicerItemContainer:visible", has_text=termo_busca).first
     if item_filtrado.is_visible():
@@ -457,10 +464,12 @@ def regra_op_padrao_busca_texto(page, termo_busca, config):
     else:
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
-    page.wait_for_timeout(500)
+    page.wait_for_timeout(300 if rapido else 500)
 
     page.mouse.click(680, 25)
-    page.wait_for_timeout(2500)
+    # Se há filtro de período logo em seguida no modo rápido, não precisa esperar renderizar 2x
+    espera_pos_op = 800 if (rapido and config.get("regra_periodo")) else 2500
+    page.wait_for_timeout(espera_pos_op)
 
 def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
 
@@ -689,7 +698,7 @@ REGRAS_FILTROS_EXTRAS = {
 # BLOCO 5: MOTORES ESPECIALISTAS DE EXTRAÇÃO
 # ==============================================================================
 
-def ir_para_pagina_pbi(page, pagina_atual, pagina_destino):
+def ir_para_pagina_pbi(page, pagina_atual, pagina_destino, rapido=False):
     """Avança ou retrocede páginas dentro de um painel Power BI."""
     diferenca = pagina_destino - pagina_atual
     if diferenca == 0:
@@ -701,14 +710,18 @@ def ir_para_pagina_pbi(page, pagina_atual, pagina_destino):
         else "i.glyphicon-chevron-left, button[aria-label*='Previous'], button[aria-label*='Anterior']"
     )
 
+    pausa_clique = 450 if rapido else 1000
+    pausa_final = 1000 if rapido else 1500
+
     for _ in range(abs(diferenca)):
         seta = page.locator(seletor).first
         if seta.is_visible():
             seta.click()
         else:
             page.mouse.click(746 if diferenca > 0 else 620, 748)
-        page.wait_for_timeout(1000)
-    page.wait_for_timeout(1500)
+        page.wait_for_timeout(pausa_clique)
+    page.wait_for_timeout(pausa_final)
+
 
 # ------------------------------------------------------------------------------
 # MOTOR 1: POWER BI
@@ -929,16 +942,25 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
 def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta_temp, estado_nav):
     """Processa uma página do Power BI usando as regras definidas no catálogo."""
     cfg = item["config"]
+    rapido = cfg.get("modo_rapido", False)
 
     # Só recarrega o navegador se mudou de painel (URL diferente)
     if cfg["url"] != estado_nav["url_atual"]:
         page.goto(cfg["url"], timeout=60000)
-        page.wait_for_timeout(6000)
+        if rapido:
+            # Espera inteligente: avança assim que o primeiro filtro aparece na tela
+            try:
+                page.locator("div.slicer-container").first.wait_for(state="visible", timeout=20000)
+                page.wait_for_timeout(1500)
+            except Exception:
+                page.wait_for_timeout(4500)
+        else:
+            page.wait_for_timeout(6000)
         estado_nav["url_atual"] = cfg["url"]
         estado_nav["pagina_atual"] = 1
 
     # Navega até a página desejada
-    ir_para_pagina_pbi(page, estado_nav["pagina_atual"], cfg["pagina"])
+    ir_para_pagina_pbi(page, estado_nav["pagina_atual"], cfg["pagina"], rapido=rapido)
     estado_nav["pagina_atual"] = cfg["pagina"]
 
     # 1. Aplica regra de Operadora
