@@ -554,12 +554,15 @@ def rolar_ate_item(page, regex_texto, lista_x, lista_y, passo_y=50, max_tentativ
 # ------------------------------------------------------------------------------
 # 4.3 REGRAS DE SELEÇÃO DE PERÍODO E FILTROS EXTRAS
 # ------------------------------------------------------------------------------
-def regra_periodo_arvore_ano_mes(page, plano_datas, params):
 
+rapido = params.get("modo_rapido", False)
+
+def regra_periodo_arvore_ano_mes(page, plano_datas, params):
+    rapido = params.get("modo_rapido", False)
     qtd_cliques_sel_tudo = params.get("cliques_selecionar_tudo", 2)
     ano_aberto = params.get("ano_aberto_padrao", None)
     idx_fallback = params.get("idx_dropdown_periodo", 1)
-    # Quando True (ex: Painel IGR), expande sempre a setinha do ano e marca os meses um a um
+    # Quando True (ex: Painel IGR/TIR), expande sempre a setinha do ano e marca os meses um a um
     sempre_marcar_meses = params.get("sempre_marcar_meses", False)
 
     slicer_periodo = page.locator("div.slicer-container", has_text=re.compile("Período desejado|Período|Competência", re.I)).first
@@ -569,7 +572,7 @@ def regra_periodo_arvore_ano_mes(page, plano_datas, params):
         dropdown_alvo = page.locator("div.slicer-dropdown-menu").nth(idx_fallback)
 
     dropdown_alvo.click()
-    page.wait_for_timeout(1000)
+    page.wait_for_timeout(600 if rapido else 1000)
 
     # Executa exatamente a quantidade de cliques configurada (0, 1 ou 2)
     for _ in range(qtd_cliques_sel_tudo):
@@ -577,7 +580,7 @@ def regra_periodo_arvore_ano_mes(page, plano_datas, params):
         if sel_tudo.is_visible():
             cb = sel_tudo.locator("div.slicerCheckbox").first
             (cb if cb.is_visible() else sel_tudo).click()
-            page.wait_for_timeout(1200)
+            page.wait_for_timeout(650 if rapido else 1200)
 
     lista_x, lista_y, limite_inf = obter_geometria_popup(page)
 
@@ -588,11 +591,12 @@ def regra_periodo_arvore_ano_mes(page, plano_datas, params):
             page.mouse.wheel(0, 50)
             page.wait_for_timeout(150)
 
-    # Garante rolagem no topo absoluto uma única vez
-    page.mouse.move(lista_x, lista_y)
-    for _ in range(15):
-        page.mouse.wheel(0, -300)
-    page.wait_for_timeout(250)
+    # Só força rolagem para o topo no modo padrão (no modo rápido o menu já abre no topo)
+    if not rapido:
+        page.mouse.move(lista_x, lista_y)
+        for _ in range(15):
+            page.mouse.wheel(0, -300)
+        page.wait_for_timeout(250)
 
     # Recolhe árvore de ano histórico que já vem aberta por padrão (ex: 2023 na Pág. 4)
     if ano_aberto and ano_aberto != ANO_ATUAL:
@@ -613,7 +617,6 @@ def regra_periodo_arvore_ano_mes(page, plano_datas, params):
     for ano in sorted(plano_datas.keys(), key=int):
         lista_meses = plano_datas[ano]
         este_ano_ja_esta_aberto = (ano_aberto is not None and int(ano) == int(ano_aberto))
-        # Só marca a caixa pai do ano inteiro se 'sempre_marcar_meses' estiver desativado
         eh_ano_completo = (len(lista_meses) == 12) and (not sempre_marcar_meses)
 
         item_ano_row = rolar_ate_item(page, re.compile(f"^{ano}$"), lista_x, lista_y, max_tentativas=50)
@@ -625,7 +628,7 @@ def regra_periodo_arvore_ano_mes(page, plano_datas, params):
         if eh_ano_completo:
             cb_ano = item_ano_row.locator("div.slicerCheckbox").first
             (cb_ano if cb_ano.is_visible() else item_ano_row).click()
-            page.wait_for_timeout(400)
+            page.wait_for_timeout(300 if rapido else 400)
             continue
 
         if not este_ano_ja_esta_aberto:
@@ -636,7 +639,7 @@ def regra_periodo_arvore_ano_mes(page, plano_datas, params):
                 box_a = item_ano_row.bounding_box()
                 if box_a:
                     page.mouse.click(box_a["x"] + 8, box_a["y"] + box_a["height"] / 2)
-            page.wait_for_timeout(700)
+            page.wait_for_timeout(450 if rapido else 700)
 
         for mes in lista_meses:
             item_mes_row = rolar_ate_item(page, re.compile(f"^{mes}$", re.I), lista_x, lista_y, passo_y=45, max_tentativas=30, pegar_ultimo=True)
@@ -644,9 +647,10 @@ def regra_periodo_arvore_ano_mes(page, plano_datas, params):
                 centralizar_se_na_borda(item_mes_row)
                 cb_mes = item_mes_row.locator("div.slicerCheckbox").first
                 (cb_mes if cb_mes.is_visible() else item_mes_row).click()
-                page.wait_for_timeout(300)
+                page.wait_for_timeout(200 if rapido else 300)
 
-        if not este_ano_ja_esta_aberto:
+        # No modo rápido, não precisa perder tempo recolhendo a setinha antes de fechar o popup
+        if not este_ano_ja_esta_aberto and not rapido:
             item_ano_aberto = rolar_ate_item(page, re.compile(f"^{ano}$"), lista_x, lista_y, passo_y=-80, max_tentativas=10)
             if item_ano_aberto.is_visible():
                 seta_recolher = item_ano_aberto.locator("div.expandCollapse, span.glyphicon-chevron-down, i.glyphicon-chevron-down").first
@@ -655,7 +659,7 @@ def regra_periodo_arvore_ano_mes(page, plano_datas, params):
                     page.wait_for_timeout(350)
 
     page.mouse.click(680, 25)
-    page.wait_for_timeout(3000)
+    page.wait_for_timeout(2200 if rapido else 3000)
 
 def regra_periodo_lista_simples(page, plano_datas, params):
     """Modelo para painéis onde o período é apenas uma lista plana (ex: 2024, 2025)."""
@@ -947,15 +951,8 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
     # Só recarrega o navegador se mudou de painel (URL diferente)
     if cfg["url"] != estado_nav["url_atual"]:
         page.goto(cfg["url"], timeout=60000)
-        if rapido:
-            # Espera inteligente: avança assim que o primeiro filtro aparece na tela
-            try:
-                page.locator("div.slicer-container").first.wait_for(state="visible", timeout=20000)
-                page.wait_for_timeout(1500)
-            except Exception:
-                page.wait_for_timeout(4500)
-        else:
-            page.wait_for_timeout(6000)
+        # Espera fixa calibrada sem wait_for extra (evita sobrecarga na CPU compartilhada)
+        page.wait_for_timeout(4200 if rapido else 6000)
         estado_nav["url_atual"] = cfg["url"]
         estado_nav["pagina_atual"] = 1
 
@@ -973,7 +970,9 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
     if not usar_padrao and regra_per_nome:
         fn_per = REGRAS_PERIODO.get(regra_per_nome)
         if fn_per:
-            fn_per(page, plano_datas, cfg.get("params_periodo", {}))
+            params_per = dict(cfg.get("params_periodo", {}))
+            params_per["modo_rapido"] = rapido
+            fn_per(page, plano_datas, params_per)
 
     # 3. Aplica Filtros Extras (caso existam na configuração da página)
     for filtro_extra in cfg.get("filtros_extras", []):
