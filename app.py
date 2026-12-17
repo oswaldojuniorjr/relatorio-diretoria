@@ -1003,6 +1003,7 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
             "titulo": item["titulo_pdf"],
             "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
             "conteudo": caminho_img,
+            "url_fonte": cfg["url"],
             "resumo_tela": capturar_texto_powerbi(page) if "capturar_texto_powerbi" in globals() else []
         }
     ]
@@ -1045,7 +1046,8 @@ def executar_motor_site(page, item, termo_op, pasta_temp, estado_nav):
         "formato": "imagem",
         "titulo": item["titulo_pdf"],
         "subtitulo": f"Referencia: {termo_op} | Fonte: Site Publico",
-        "conteudo": caminho_img
+        "conteudo": caminho_img,
+        "url_fonte": cfg["url"]
     }
 
 # ------------------------------------------------------------------------------
@@ -1080,7 +1082,8 @@ def executar_motor_pdf_texto(item, termo_op):
         "formato": "texto",
         "titulo": item["titulo_pdf"],
         "subtitulo": f"Operadora: {termo_op} | Extraido de Documento PDF Publico",
-        "conteudo": texto_final
+        "conteudo": texto_final,
+        "url_fonte": cfg["url"],
     }
 
 # ------------------------------------------------------------------------------
@@ -1118,7 +1121,8 @@ def executar_motor_tabela_dados(item, termo_op):
         "conteudo": {
             "colunas": list(df.columns),
             "linhas": df.astype(str).values.tolist()
-        }
+        },
+        "url_fonte": cfg["url"]
     }
 
 # ------------------------------------------------------------------------------
@@ -1161,7 +1165,8 @@ def executar_motor_pdf_tabela(item):
             "texto_intro": texto_intro,
             "colunas": colunas,
             "linhas": linhas
-        }
+        },
+        "url_fonte": cfg["url"]
     }
 
 # ------------------------------------------------------------------------------
@@ -1477,7 +1482,8 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
             "tabela_classif": res_classif["tabela"], "grafico_classif": res_classif["grafico"], "lider_classif": res_classif["lider"],
             "pct_inativa": pct_inativa,
             "pct_nucleo": pct_nucleo,
-        }
+        },
+        "url_fonte": cfg["url"]
     }
 
 # ------------------------------------------------------------------------------
@@ -1949,6 +1955,7 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
                 else f"Nenhum lancamento contabil encontrado no DIOPS ({p1}/{p2}) para o REG_ANS {termo_op}."
             ),
         },
+        "url_fonte": cfg["url"],
     }
 
 
@@ -2332,6 +2339,25 @@ def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
 # BLOCO 6: RENDERIZADOR UNIVERSAL DE PDF (IMAGENS, TEXTOS, TABELAS E BOLETINS)
 # ==============================================================================
 
+def desenhar_rodape_fonte(pdf, url_fonte):
+    """Desenha um rodapé discreto no fim da página A4 Paisagem com link clicável da fonte."""
+    if not url_fonte:
+        return
+    # Preserva o estado de quebra de página automática antes de escrever na margem inferior
+    auto_pb_anterior = pdf.auto_page_break
+    margem_anterior = pdf.b_margin
+    pdf.set_auto_page_break(auto=False)
+
+    pdf.set_xy(10, 200.5)
+    pdf.set_font("Arial", "U", 7.2)
+    pdf.set_text_color(15, 92, 117)  # Azul Petróleo Institucional
+    pdf.cell(277, 4.5, limpar_texto_pdf(f"Fonte dos dados (clique para acessar): {url_fonte}"), align="L", link=url_fonte)
+
+    # Restaura as configurações originais do PDF
+    pdf.set_auto_page_break(auto=auto_pb_anterior, margin=margem_anterior)
+    pdf.set_text_color(0, 0, 0)
+
+
 def limpar_texto_pdf(texto):
     """Converte caracteres para latin-1 evitando falhas de codificação na fonte Arial do FPDF."""
     return str(texto).encode("latin-1", "ignore").decode("latin-1")
@@ -2553,6 +2579,8 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
     subtitulo = resultado_bloco["subtitulo"]
     conteudo = resultado_bloco["conteudo"]
 
+    url_fonte = resultado_bloco.get("url_fonte")
+
     # --- 1. RENDERIZAÇÃO DE IMAGEM (POWER BI OU PRINT DE SITE) ---
     if formato == "imagem":
         desenhar_cabecalho_pagina(pdf, titulo, subtitulo)
@@ -2563,6 +2591,8 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         w_mm = w_px * escala
         x_centralizado = 10.0 + (277.0 - w_mm) / 2.0
         _ = pdf.image(conteudo, x=x_centralizado, y=24, w=w_mm)
+        desenhar_rodape_fonte(pdf, url_fonte)
+
 
     # --- 2. RENDERIZAÇÃO DE TEXTO EXTRAÍDO DE PDF PÚBLICO ---
     elif formato == "texto":
@@ -2625,6 +2655,8 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
                 pdf.cell(largura_col, altura_linha, txt_val, border=1, align="C", fill=preencher)
             pdf.ln()
 
+        desenhar_rodape_fonte(pdf, url_fonte)
+    
     # --- 4. RENDERIZAÇÃO DE ESTATÍSTICAS NIP (2 PÁGINAS BOLETIM VERDE ANS) ---
     elif formato == "estatisticas_nip":
         total_dem = conteudo.get("total_demandas", 0)
@@ -2663,6 +2695,8 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             caminho_grafico=conteudo.get("grafico_sexo"),
         )
 
+        desenhar_rodape_fonte(pdf, url_fonte)
+
         # PÁGINA 2: CONTRATAÇÃO E CLASSIFICAÇÃO REGULATÓRIA
         desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, "PDA NIP | Pagina 2 de 2 (Contratação e Classificação)")
         desenhar_kpi_strip_ans(
@@ -2689,6 +2723,8 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             caminho_grafico=conteudo.get("grafico_classif"),
         )
 
+        desenhar_rodape_fonte(pdf, url_fonte)
+    
     # --- 5. RENDERIZAÇÃO DE DEMONSTRAÇÕES CONTÁBEIS DIOPS (2 PÁGINAS BOLETIM AZUL PETRÓLEO) ---
     elif formato == "contabil_diops":
         p1_lbl = conteudo.get("periodo_1", "4T2025")
@@ -2801,6 +2837,8 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             x_g = 168.0 + (119.0 - w_mm) / 2.0
             _ = pdf.image(caminho_graf, x=x_g, y=y_tab, w=w_mm)
 
+        desenhar_rodape_fonte(pdf, url_fonte)
+        
         # ======================================================================
         # PÁGINA 2 DE 2: INDICADORES CONTÁBEIS (OPERADORA VS. SETOR) + GRÁFICO
         # ======================================================================
@@ -2887,7 +2925,8 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             x_g2 = 158.0 + (129.0 - w_mm) / 2.0
             _ = pdf.image(caminho_graf_ind, x=x_g2, y=y_tab2, w=w_mm)
 
-
+        desenhar_rodape_fonte(pdf, url_fonte)
+    
     # --- 6. RENDERIZAÇÃO DE PROCESSOS SANCIONADORES / MULTAS (2 PÁGINAS AZUL PETRÓLEO) ---
     elif formato == "boletim_multas_local":
         periodo_dec_lbl = conteudo.get("periodo_decisao", "Serie Historica")
