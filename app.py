@@ -2134,7 +2134,7 @@ def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
     ])}
     filtro_cols = lambda c: re.sub(r"[^A-Z0-9_]", "", c.strip().upper()) in cols_alvo
 
-        with zipfile.ZipFile(caminho_abs, "r") as zf:
+    with zipfile.ZipFile(caminho_abs, "r") as zf:
         arquivos_csv = [nome for nome in zf.namelist() if nome.lower().endswith(".csv")]
         if not arquivos_csv:
             return {
