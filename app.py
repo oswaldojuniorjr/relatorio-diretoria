@@ -296,7 +296,7 @@ CATALOGO_RELATORIO = [
         "ativo_por_padrao": True,
         "config": {
             "caminho_arquivo": ARQUIVO_LOCAL_1,
-            "separador": ",",
+            "separador": ";",
             "colunas_necessarias": [
                 "CD_OPERADORA",
                 "NU_DEMANDA",
@@ -2134,7 +2134,7 @@ def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
     ])}
     filtro_cols = lambda c: re.sub(r"[^A-Z0-9_]", "", c.strip().upper()) in cols_alvo
 
-    with zipfile.ZipFile(caminho_abs, "r") as zf:
+        with zipfile.ZipFile(caminho_abs, "r") as zf:
         arquivos_csv = [nome for nome in zf.namelist() if nome.lower().endswith(".csv")]
         if not arquivos_csv:
             return {
@@ -2145,13 +2145,18 @@ def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
                 "conteudo": {"tem_dados": False, "mensagem": "Nenhum arquivo .csv encontrado dentro do .zip."},
             }
 
+        # Detecta automaticamente se o CSV usa ';' ou ',' lendo apenas a primeira linha
+        with zf.open(arquivos_csv[0]) as f_head:
+            primeira_linha = f_head.readline().decode("utf-8", errors="ignore")
+        sep_detectado = ";" if primeira_linha.count(";") > primeira_linha.count(",") else sep_csv
+
         # Tenta UTF-8 primeiro e latin-1 como fallback, sempre aplicando usecols
         with zf.open(arquivos_csv[0]) as f_csv:
             try:
-                df = pd.read_csv(f_csv, sep=sep_csv, encoding="utf-8", dtype=str, usecols=filtro_cols, low_memory=False)
+                df = pd.read_csv(f_csv, sep=sep_detectado, encoding="utf-8", dtype=str, usecols=filtro_cols, low_memory=False)
             except Exception:
                 f_csv.seek(0)
-                df = pd.read_csv(f_csv, sep=sep_csv, encoding="latin-1", dtype=str, usecols=filtro_cols, low_memory=False)
+                df = pd.read_csv(f_csv, sep=sep_detectado, encoding="latin-1", dtype=str, usecols=filtro_cols, low_memory=False)
 
     # Padroniza nomes das colunas para maiúsculas sem espaços
     df.columns = [re.sub(r"[^A-Z0-9_]", "", c.strip().upper()) for c in df.columns]
