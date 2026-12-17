@@ -1265,10 +1265,10 @@ def executar_motor_csv_nip(item, termo_op, pasta_temp, mes_ini_param=None, ano_i
     urls_por_ano = cfg.get("urls_por_ano", {})
 
     # Obtém os meses/anos a partir das variáveis da interface (mes_ini, ano_ini, mes_fim, ano_fim)
-    m_ini = int(mes_ini)
-    a_ini = int(ano_ini)
-    m_fim = int(mes_fim)
-    a_fim = int(ano_fim)
+    m_ini = int(plano_datas["mes_ini"])
+    a_ini = int(plano_datas["ano_ini"])
+    m_fim = int(plano_datas["mes_fim"])
+    a_fim = int(plano_datas["ano_fim"])
 
     ym_ini = a_ini * 100 + m_ini
     ym_fim = a_fim * 100 + m_fim
