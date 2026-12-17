@@ -17,6 +17,8 @@ import os
 import io
 import zipfile  # Permite abrir e extrair arquivos .zip diretamente em memória
 import numpy as np  # Auxilia no posicionamento das barras agrupadas no gráfico
+import unicodedata  # Normaliza acentos para comparações seguras de texto (ex: NÚCLEO -> NUCLEO)
+
 
 # Desativa magic commands para impedir qualquer exibição acidental de "None" na interface
 try:
@@ -1286,11 +1288,12 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
         url_csv = urls_por_ano.get(ano)
         if not url_csv:
             continue
+        # Tenta UTF-8 primeiro para preservar acentos nativos (NÚCLEO, EXCEÇÃO, Adesão)
         try:
-            df_ano = pd.read_csv(url_csv, sep=";", encoding="latin-1", dtype=str, low_memory=False)
+            df_ano = pd.read_csv(url_csv, sep=";", encoding="utf-8", dtype=str, low_memory=False)
         except Exception:
             try:
-                df_ano = pd.read_csv(url_csv, sep=";", encoding="utf-8", dtype=str, low_memory=False)
+                df_ano = pd.read_csv(url_csv, sep=";", encoding="latin-1", dtype=str, low_memory=False)
             except Exception:
                 continue
 
@@ -1366,6 +1369,27 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
     res_plano = montar_tabela_e_grafico_pda(s_plano, None, "Distribuicao por Tipo de Plano Contratado (NR_DEMANDA)", os.path.join(pasta_temp, f"{item['id']}_plano.png"), total_demandas)
     res_classif = montar_tabela_e_grafico_pda(s_classif, None, "Distribuicao por Classificacao NIP (NR_DEMANDA)", os.path.join(pasta_temp, f"{item['id']}_classif.png"), total_demandas)
 
+    # Helper interno leve para somar o percentual de categorias específicas sem acento
+    def calcular_pct_categoria(serie, alvos_sem_acento):
+        if total_demandas <= 0 or serie.empty:
+            return "0,0%"
+        # Remove acentos e converte para maiúsculas apenas uma vez na série
+        s_norm = (
+            serie.astype(str)
+            .apply(lambda x: unicodedata.normalize("NFKD", x).encode("ASCII", "ignore").decode("ASCII"))
+            .str.upper()
+            .str.strip()
+        )
+        qtd = int(s_norm.isin(alvos_sem_acento).sum())
+        pct = (qtd / total_demandas) * 100.0
+        return f"{pct:.1f}%".replace(".", ",")
+
+    # Calcula os percentuais exatos para os cartões das Páginas 1 e 2
+    pct_feminino = calcular_pct_categoria(s_sexo, {"F", "FEMININO"})
+    pct_masculino = calcular_pct_categoria(s_sexo, {"M", "MASCULINO"})
+    pct_inativa = calcular_pct_categoria(s_classif, {"INATIVA"})
+    pct_nucleo = calcular_pct_categoria(s_classif, {"NUCLEO"})
+
     return {
         "formato": "estatisticas_nip",
         "titulo": item.get("titulo_pdf", "PDA da NIP - Perfil Demografico, Contratacao e Classificacao"),
@@ -1374,8 +1398,12 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
             "total_demandas": total_demandas,
             "tabela_idade": res_idade["tabela"], "grafico_idade": res_idade["grafico"], "lider_idade": res_idade["lider"],
             "tabela_sexo": res_sexo["tabela"], "grafico_sexo": res_sexo["grafico"], "lider_sexo": res_sexo["lider"],
+            "pct_feminino": pct_feminino,
+            "pct_masculino": pct_masculino,
             "tabela_plano": res_plano["tabela"], "grafico_plano": res_plano["grafico"], "lider_plano": res_plano["lider"],
             "tabela_classif": res_classif["tabela"], "grafico_classif": res_classif["grafico"], "lider_classif": res_classif["lider"],
+            "pct_inativa": pct_inativa,
+            "pct_nucleo": pct_nucleo,
         }
     }
 
@@ -2202,10 +2230,10 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             pdf,
             y_top=25.5,
             kpis=[
-                ("DEMANDAS UNICAS (NR_DEMANDA)", total_fmt),
+                ("DEMANDAS NIP (NR_DEMANDA)", total_fmt),
                 ("FAIXA ETARIA PREDOMINANTE", conteudo.get("lider_idade", "N/D")),
-                ("SEXO PREDOMINANTE", conteudo.get("lider_sexo", "N/D")),
-                ("CONTRATACAO LIDER", conteudo.get("lider_plano", "N/D")),
+                ("SEXO FEMININO", conteudo.get("pct_feminino", "0,0%")),
+                ("SEXO MASCULINO", conteudo.get("pct_masculino", "0,0%")),
             ],
         )
 
@@ -2230,15 +2258,15 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         )
 
         # PÁGINA 2: CONTRATAÇÃO E CLASSIFICAÇÃO REGULATÓRIA
-        desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, "PDA NIP | Pagina 2 de 2 (Contratacao e Classificacao)")
+        desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, "PDA NIP | Pagina 2 de 2 (Contratação e Classificação)")
         desenhar_kpi_strip_ans(
             pdf,
             y_top=25.5,
             kpis=[
-                ("DEMANDAS UNICAS (NR_DEMANDA)", total_fmt),
+                ("DEMANDAS NIP (NR_DEMANDA)", total_fmt),
                 ("TIPO DE PLANO LIDER", conteudo.get("lider_plano", "N/D")),
-                ("CLASSIFICACAO NIP LIDER", conteudo.get("lider_classif", "N/D")),
-                ("FAIXA ETARIA LIDER", conteudo.get("lider_idade", "N/D")),
+                ("INATIVA (%)", conteudo.get("pct_inativa", "0,0%")),
+                ("NUCLEO (%)", conteudo.get("pct_nucleo", "0,0%")),
             ],
         )
 
