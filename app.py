@@ -1208,7 +1208,7 @@ def montar_tabela_e_grafico_pda(serie_categorica, ordem_fixa, titulo_grafico, ca
     
     if valores_graf and sum(valores_graf) > 0:
         altura_fig = max(2.6, min(4.2, 0.36 * len(labels_graf) + 1.1))
-        fig, ax = plt.subplots(figsize=(6.2, altura_fig), dpi=180)
+        fig, ax = plt.subplots(figsize=(6.2, altura_fig), dpi=150)
         # Fundo azul gelo suave alinhado ao cabeçalho do painel Power BI
         fig.patch.set_facecolor("#F4F9FB")
         ax.set_facecolor("#F4F9FB")
@@ -1247,7 +1247,7 @@ def montar_tabela_e_grafico_pda(serie_categorica, ordem_fixa, titulo_grafico, ca
 
         ax.set_title(titulo_grafico, loc="left", fontsize=9.5, fontweight="bold", color="#0F5C75", pad=8)
         plt.tight_layout()
-        plt.savefig(caminho_png, dpi=180, facecolor=fig.get_facecolor())
+        plt.savefig(caminho_png, dpi=150, facecolor=fig.get_facecolor())
         plt.close(fig)
     
     else:
@@ -1373,6 +1373,11 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
         if not df_sub.empty:
             dfs_filtrados.append(df_sub)
 
+        # Libera o DataFrame bruto do ano antes de carregar o próximo arquivo
+        del df_ano, df_sub
+        gc.collect()
+
+
     # 4. Consolida os anos e remove duplicidades pelo número único da demanda (NR_DEMANDA)
     if dfs_filtrados:
         df_total = pd.concat(dfs_filtrados, ignore_index=True)
@@ -1397,6 +1402,12 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
     else:
         s_idade = s_sexo = s_plano = s_classif = pd.Series(dtype=str)
 
+    # Libera os DataFrames consolidados antes de gerar os 4 gráficos matplotlib
+    if dfs_filtrados:
+        del df_total
+    del dfs_filtrados, df_unicos
+    gc.collect()
+    
     ordem_faixas = ["0-17", "18-29", "30-39", "40-49", "50-59", "60-79", "80+", "Nao informado"]
 
     res_idade = montar_tabela_e_grafico_pda(s_idade, ordem_faixas, "Distribuicao por Faixa Etaria (NR_DEMANDA)", os.path.join(pasta_temp, f"{item['id']}_idade.png"), total_demandas)
@@ -1470,7 +1481,7 @@ def gerar_grafico_comparativo_contabil(nomes_rubricas, vals_p1, vals_p2, label_p
         return None
 
     # Proporção ajustada ao quadro direito do PDF (119 mm x 135 mm) para máxima nitidez
-    fig, ax = plt.subplots(figsize=(6.0, 5.2), dpi=200)
+    fig, ax = plt.subplots(figsize=(6.0, 5.2), dpi=150)
     # Fundo Azul Neve (#F4F9FB) alinhado ao padrão visual azul petróleo
     fig.patch.set_facecolor("#F4F9FB")
     ax.set_facecolor("#F4F9FB")
@@ -1536,7 +1547,7 @@ def gerar_grafico_comparativo_contabil(nomes_rubricas, vals_p1, vals_p2, label_p
     ax.legend(loc="lower right", frameon=True, facecolor="#FFFFFF", edgecolor="#B8D4DE", fontsize=9.0)
 
     plt.tight_layout()
-    plt.savefig(caminho_png, dpi=200, facecolor=fig.get_facecolor())
+    plt.savefig(caminho_png, dpi=150, facecolor=fig.get_facecolor())
     plt.close(fig)
     return caminho_png
 
@@ -1546,7 +1557,7 @@ def gerar_grafico_indicadores_setor(nomes_ind, op_p1, set_p1, op_p2, set_p2, lab
         return None
 
     # Proporção ajustada ao quadro direito da Página 2 (129 mm x 145 mm)
-    fig, ax = plt.subplots(figsize=(6.4, 5.4), dpi=200)
+    fig, ax = plt.subplots(figsize=(6.4, 5.4), dpi=150)
     fig.patch.set_facecolor("#F4F9FB")
     ax.set_facecolor("#F4F9FB")
 
@@ -1619,7 +1630,7 @@ def gerar_grafico_indicadores_setor(nomes_ind, op_p1, set_p1, op_p2, set_p2, lab
     )
 
     # Salva com bbox_inches="tight" para incluir a legenda externa sem cortar as bordas
-    plt.savefig(caminho_png, dpi=200, bbox_inches="tight", pad_inches=0.12, facecolor=fig.get_facecolor())
+    plt.savefig(caminho_png, dpi=150, bbox_inches="tight", pad_inches=0.12, facecolor=fig.get_facecolor())
     plt.close(fig)
     return caminho_png
 
