@@ -555,8 +555,6 @@ def rolar_ate_item(page, regex_texto, lista_x, lista_y, passo_y=50, max_tentativ
 # 4.3 REGRAS DE SELEÇÃO DE PERÍODO E FILTROS EXTRAS
 # ------------------------------------------------------------------------------
 
-rapido = params.get("modo_rapido", False)
-
 def regra_periodo_arvore_ano_mes(page, plano_datas, params):
     rapido = params.get("modo_rapido", False)
     qtd_cliques_sel_tudo = params.get("cliques_selecionar_tudo", 2)
