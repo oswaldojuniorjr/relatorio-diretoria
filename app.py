@@ -18,6 +18,7 @@ import io
 import zipfile  # Permite abrir e extrair arquivos .zip diretamente em memória
 import numpy as np  # Auxilia no posicionamento das barras agrupadas no gráfico
 import unicodedata  # Normaliza acentos para comparações seguras de texto (ex: NÚCLEO -> NUCLEO)
+import gc  # Libera memória RAM explicitamente após processar bases pesadas
 
 
 # Desativa magic commands para impedir qualquer exibição acidental de "None" na interface
@@ -1624,8 +1625,8 @@ def gerar_grafico_indicadores_setor(nomes_ind, op_p1, set_p1, op_p2, set_p2, lab
 
 def ler_saldos_zip_contabil(url_zip, termo_digits, rubricas):
     """
-    Baixa o .zip em memória, extrai o CSV interno e soma VL_SALDO_FINAL por rubrica
-    tanto para a operadora selecionada quanto para o setor inteiro (mercado todo).
+    Baixa o .zip em memória, lê APENAS as 3 colunas contábeis necessárias (usecols)
+    e libera a RAM imediatamente após calcular os saldos da operadora e do setor.
     """
     resp = requests.get(url_zip, timeout=60)
     resp.raise_for_status()
@@ -1634,24 +1635,34 @@ def ler_saldos_zip_contabil(url_zip, termo_digits, rubricas):
     somas_setor = {r["nome"]: 0.0 for r in rubricas}
     encontrou_operadora = False
 
+    # Carrega na RAM estritamente as 3 colunas utilizadas no cálculo (reduz ~75% da memória)
+    colunas_diops = {"REG_ANS", "REGISTRO_OPERADORA", "CD_OPERADORA", "CD_CONTA_CONTABIL", "CONTA_CONTABIL", "VL_SALDO_FINAL", "SALDO_FINAL"}
+    filtro_cols_diops = lambda c: re.sub(r"[^A-Z0-9_]", "", c.strip().upper()) in colunas_diops
+
     with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
         arquivos_csv = [nome for nome in zf.namelist() if nome.lower().endswith(".csv")]
         if not arquivos_csv:
             return somas_operadora, somas_setor, False
 
-        # Lê o CSV extraído do arquivo .zip diretamente em memória
+        # Lê o CSV extraído do arquivo .zip apenas com as colunas essenciais
         with zf.open(arquivos_csv[0]) as f_csv:
             try:
-                df = pd.read_csv(f_csv, sep=";", encoding="latin-1", dtype=str, low_memory=False)
+                df = pd.read_csv(f_csv, sep=";", encoding="latin-1", dtype=str, usecols=filtro_cols_diops, low_memory=False)
             except Exception:
                 f_csv.seek(0)
-                df = pd.read_csv(f_csv, sep=";", encoding="utf-8", dtype=str, low_memory=False)
+                df = pd.read_csv(f_csv, sep=";", encoding="utf-8", dtype=str, usecols=filtro_cols_diops, low_memory=False)
+
+    # Libera o conteúdo bruto compactado da memória imediatamente
+    del resp
+    gc.collect()
 
     col_reg = encontrar_coluna_csv(df, ["REG_ANS", "REGISTRO_OPERADORA", "CD_OPERADORA"])
     col_conta = encontrar_coluna_csv(df, ["CD_CONTA_CONTABIL", "CONTA_CONTABIL"])
     col_saldo = encontrar_coluna_csv(df, ["VL_SALDO_FINAL", "SALDO_FINAL"])
 
     if not (col_reg and col_conta and col_saldo):
+        del df
+        gc.collect()
         return somas_operadora, somas_setor, False
 
     # Normaliza o código da conta e o valor numérico em toda a base do trimestre (Setor)
@@ -1683,12 +1694,13 @@ def ler_saldos_zip_contabil(url_zip, termo_digits, rubricas):
         for padrao in padroes:
             mask_rub = mask_rub | df["_conta_limpa"].str.match(padrao, na=False)
 
-        # Soma agregada de todo o mercado (Setor)
         somas_setor[rub["nome"]] = float(df.loc[mask_rub, "_valor_num"].sum())
-
-        # Soma exclusiva da operadora selecionada
         if encontrou_operadora:
             somas_operadora[rub["nome"]] = float(df.loc[mask_rub & mask_operadora, "_valor_num"].sum())
+
+    # Libera o DataFrame do trimestre antes de ler o próximo arquivo
+    del df
+    gc.collect()
 
     return somas_operadora, somas_setor, encontrou_operadora
 
@@ -2920,8 +2932,8 @@ def _executar_orquestracao_bloco7(
             estado_nav = {"url_atual": None, "pagina_atual": 1}
 
             for passo, (idx_original, item) in enumerate(ordem_execucao):
-                # Reserva até 85% da barra para o processamento de todos os motores
-                pct_inicio = round((passo / total_etapas) * 0.85, 2)
+                # Reserva até 95% da barra para o processamento de todos os motores
+                pct_inicio = round((passo / total_etapas) * 0.95, 2)
                 barra_progresso.progress(
                     pct_inicio,
                     text=f"Processando ({passo + 1}/{total_etapas}): {item['nome_menu']}...",
@@ -2957,6 +2969,21 @@ def _executar_orquestracao_bloco7(
                 else:
                     resultados_por_indice[idx_original] = []
 
+                # Se não houver mais nenhum bloco visual (powerbi/site_print) na fila,
+                # fecha o navegador imediatamente para devolver ~400 MB de RAM aos motores de dados
+                if browser is not None:
+                    restantes = ordem_execucao[passo + 1:]
+                    ainda_usa_navegador = any(
+                        it_rest["tipo"] in ("powerbi", "site_print") for _, it_rest in restantes
+                    )
+                    if not ainda_usa_navegador:
+                        browser.close()
+                        browser = None
+                        if playwright_ctx:
+                            playwright_ctx.stop()
+                            playwright_ctx = None
+                        gc.collect()
+                
                 pct_fim = round(((passo + 1) / total_etapas) * 0.85, 2)
                 barra_progresso.progress(
                     pct_fim,
