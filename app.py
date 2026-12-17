@@ -1484,23 +1484,23 @@ def gerar_grafico_indicadores_setor(nomes_ind, op_p1, set_p1, op_p2, set_p2, lab
     if not nomes_ind:
         return None
 
-    # Proporção ajustada ao quadro direito da Página 2 (128 mm x 145 mm)
-    fig, ax = plt.subplots(figsize=(6.4, 5.6), dpi=200)
+    # Proporção ajustada ao quadro direito da Página 2 (129 mm x 145 mm)
+    fig, ax = plt.subplots(figsize=(6.4, 5.4), dpi=200)
     fig.patch.set_facecolor("#F4F9FB")
     ax.set_facecolor("#F4F9FB")
 
     y = np.arange(len(nomes_ind))
-    h = 0.19  # Altura de cada uma das 4 barras por indicador
+    h = 0.18  # Altura de cada uma das 4 barras por indicador
 
-    # 4 séries: Operadora vs. Setor em 4T2025 e 3T2026
+    # 4 séries: Operadora vs. Setor nos dois períodos (ex: 4T2025 e 3T2026)
     b_op1 = ax.barh(y - 1.5 * h, op_p1, height=h, color="#0F5C75", label=f"Operadora {label_p1}")
     b_st1 = ax.barh(y - 0.5 * h, set_p1, height=h, color="#8FB3C2", label=f"Setor {label_p1}")
     b_op2 = ax.barh(y + 0.5 * h, op_p2, height=h, color="#2B7A94", label=f"Operadora {label_p2}")
     b_st2 = ax.barh(y + 1.5 * h, set_p2, height=h, color="#BDD6E0", label=f"Setor {label_p2}")
 
     ax.set_yticks(y)
-    ax.set_yticklabels(nomes_ind, fontsize=8.4, fontweight="bold", color="#163642")
-    ax.invert_yaxis()  # Mantém Sinistralidade no topo
+    ax.set_yticklabels(nomes_ind, fontsize=9.0, fontweight="bold", color="#163642")
+    ax.invert_yaxis()
 
     todos_vals = [abs(v) for v in (op_p1 + set_p1 + op_p2 + set_p2)]
     max_v = max(todos_vals) if todos_vals else 1.0
@@ -1513,7 +1513,7 @@ def gerar_grafico_indicadores_setor(nomes_ind, op_p1, set_p1, op_p2, set_p2, lab
     ax.spines["left"].set_linewidth(1.0)
     ax.tick_params(axis="y", length=0, pad=6)
 
-    # Rótulos percentuais na ponta de cada barra
+    # Rótulos percentuais (2 casas decimais) na ponta de cada barra
     series_cfg = [
         (b_op1, "#0B4356", True),
         (b_st1, "#466370", False),
@@ -1523,7 +1523,6 @@ def gerar_grafico_indicadores_setor(nomes_ind, op_p1, set_p1, op_p2, set_p2, lab
     for barras, cor_txt, negrito in series_cfg:
         for barra in barras:
             largura = barra.get_width()
-            # Usa 1 casa decimal para valores >= 10% (ex: Sinistralidade) e 2 casas para taxas menores
             casas = 1 if largura >= 10 else 2
             txt_pct = f"{largura:.{casas}f}%".replace(".", ",")
             ax.text(
@@ -1532,15 +1531,16 @@ def gerar_grafico_indicadores_setor(nomes_ind, op_p1, set_p1, op_p2, set_p2, lab
                 txt_pct,
                 va="center",
                 ha="left",
-                fontsize=6.8,
+                fontsize=7.6,
                 fontweight="bold" if negrito else "normal",
                 color=cor_txt,
             )
 
+    # Título em 2 linhas para caber com folga na largura do gráfico
     ax.set_title(
-        f"Comparativo de Indicadores (%): Operadora vs. Setor ({label_p1} e {label_p2})",
+        f"Comparativo de Indicadores (%):\nOperadora vs. Setor ({label_p1} e {label_p2})",
         loc="left",
-        fontsize=9.2,
+        fontsize=9.8,
         fontweight="bold",
         color="#0F5C75",
         pad=10,
@@ -1551,7 +1551,7 @@ def gerar_grafico_indicadores_setor(nomes_ind, op_p1, set_p1, op_p2, set_p2, lab
         frameon=True,
         facecolor="#FFFFFF",
         edgecolor="#B8D4DE",
-        fontsize=7.6,
+        fontsize=8.0,
     )
 
     plt.tight_layout()
@@ -1674,6 +1674,7 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
 
     # --- PÁGINA 1: TABELA DE VALORES EM R$ E GRÁFICO DE RUBRICAS DA OPERADORA ---
     rec_op_p1, rec_op_p2 = val(res_op_periodos, p1, nome_receita), val(res_op_periodos, p2, nome_receita)
+    assist_op_p2 = val(res_op_periodos, p2, nome_assist)
     linhas_tabela = []
     nomes_graf, vals_graf_p1, vals_graf_p2 = [], [], []
 
@@ -1705,43 +1706,93 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
         nomes_graf, vals_graf_p1, vals_graf_p2, p1, p2, caminho_graf_valores
     ) if algum_registro else None
 
-    # --- PÁGINA 2: 6 INDICADORES CONTÁBEIS (OPERADORA VS. SETOR) ---
+    # --- PÁGINA 2: 7 INDICADORES CONTÁBEIS (OPERADORA VS. SETOR) ---
+    # Numerador do Índice Combinado = Desp. Assistencial (41) + Desp. Comercialização (43) + Desp. Administrativa (46)
+    comb_op_p1 = val(res_op_periodos, p1, nome_assist) + val(res_op_periodos, p1, nome_comerc) + val(res_op_periodos, p1, nome_admin)
+    comb_st_p1 = val(res_setor_periodos, p1, nome_assist) + val(res_setor_periodos, p1, nome_comerc) + val(res_setor_periodos, p1, nome_admin)
+    comb_op_p2 = val(res_op_periodos, p2, nome_assist) + val(res_op_periodos, p2, nome_comerc) + val(res_op_periodos, p2, nome_admin)
+    comb_st_p2 = val(res_setor_periodos, p2, nome_assist) + val(res_setor_periodos, p2, nome_comerc) + val(res_setor_periodos, p2, nome_admin)
+
+    # Estrutura: (Nome na Tabela, Nome Curto no Gráfico, Numerador Op P1, Denominador Op P1, Numerador St P1, Denominador St P1,
+    #             Numerador Op P2, Denominador Op P2, Numerador St P2, Denominador St P2, Casas Decimais, Exibir no Gráfico)
     definicao_indicadores = [
-        ("Sinistralidade (41 / 31+321)", "Sinistralidade", nome_assist, nome_receita, 1),
-        ("Desp. Administrativa / Contraprestacao", "Desp. Adm. / Rec.", nome_admin, nome_receita, 1),
-        ("Desp. Comercializacao / Contraprestacao", "Desp. Comerc. / Rec.", nome_comerc, nome_receita, 1),
-        ("Multas / Contraprestacao (466 / 31+321)", "Multas / Rec.", nome_multas, nome_receita, 2),
-        ("Multas / Desp. Administrativa (466 / 46)", "Multas / Desp. Adm.", nome_multas, nome_admin, 2),
-        ("Desp. Judiciais / Desp. Assistencial", "Judiciais / Assist.", nome_jud, nome_assist, 2),
+        ("Sinistralidade (41 / 31+321)", "Sinistralidade",
+         val(res_op_periodos, p1, nome_assist), val(res_op_periodos, p1, nome_receita),
+         val(res_setor_periodos, p1, nome_assist), val(res_setor_periodos, p1, nome_receita),
+         val(res_op_periodos, p2, nome_assist), val(res_op_periodos, p2, nome_receita),
+         val(res_setor_periodos, p2, nome_assist), val(res_setor_periodos, p2, nome_receita), 1, False),
+
+        ("Desp. Administrativa / Contraprestacao", "Desp. Adm. / Rec.",
+         val(res_op_periodos, p1, nome_admin), val(res_op_periodos, p1, nome_receita),
+         val(res_setor_periodos, p1, nome_admin), val(res_setor_periodos, p1, nome_receita),
+         val(res_op_periodos, p2, nome_admin), val(res_op_periodos, p2, nome_receita),
+         val(res_setor_periodos, p2, nome_admin), val(res_setor_periodos, p2, nome_receita), 1, False),
+
+        ("Desp. Comercializacao / Contraprestacao", "Desp. Comerc. / Rec.",
+         val(res_op_periodos, p1, nome_comerc), val(res_op_periodos, p1, nome_receita),
+         val(res_setor_periodos, p1, nome_comerc), val(res_setor_periodos, p1, nome_receita),
+         val(res_op_periodos, p2, nome_comerc), val(res_op_periodos, p2, nome_receita),
+         val(res_setor_periodos, p2, nome_comerc), val(res_setor_periodos, p2, nome_receita), 1, False),
+
+        ("Indice Combinado (41+43+46 / 31+321)", "Indice Combinado",
+         comb_op_p1, val(res_op_periodos, p1, nome_receita),
+         comb_st_p1, val(res_setor_periodos, p1, nome_receita),
+         comb_op_p2, val(res_op_periodos, p2, nome_receita),
+         comb_st_p2, val(res_setor_periodos, p2, nome_receita), 1, False),
+
+        ("Multas / Contraprestacao (466 / 31+321)", "Multas / Rec.",
+         val(res_op_periodos, p1, nome_multas), val(res_op_periodos, p1, nome_receita),
+         val(res_setor_periodos, p1, nome_multas), val(res_setor_periodos, p1, nome_receita),
+         val(res_op_periodos, p2, nome_multas), val(res_op_periodos, p2, nome_receita),
+         val(res_setor_periodos, p2, nome_multas), val(res_setor_periodos, p2, nome_receita), 2, True),
+
+        ("Multas / Desp. Administrativa (466 / 46)", "Multas / Desp. Adm.",
+         val(res_op_periodos, p1, nome_multas), val(res_op_periodos, p1, nome_admin),
+         val(res_setor_periodos, p1, nome_multas), val(res_setor_periodos, p1, nome_admin),
+         val(res_op_periodos, p2, nome_multas), val(res_op_periodos, p2, nome_admin),
+         val(res_setor_periodos, p2, nome_multas), val(res_setor_periodos, p2, nome_admin), 2, True),
+
+        ("Desp. Judiciais / Desp. Assistencial", "Judiciais / Assist.",
+         val(res_op_periodos, p1, nome_jud), val(res_op_periodos, p1, nome_assist),
+         val(res_setor_periodos, p1, nome_jud), val(res_setor_periodos, p1, nome_assist),
+         val(res_op_periodos, p2, nome_jud), val(res_op_periodos, p2, nome_assist),
+         val(res_setor_periodos, p2, nome_jud), val(res_setor_periodos, p2, nome_assist), 2, True),
     ]
 
     linhas_indicadores = []
     nomes_ind_graf = []
     serie_op_p1, serie_st_p1, serie_op_p2, serie_st_p2 = [], [], [], []
 
-    for nome_tab, nome_curto_graf, num_rub, den_rub, casas in definicao_indicadores:
-        v_op1, t_op1 = calc_ind(val(res_op_periodos, p1, num_rub), val(res_op_periodos, p1, den_rub), casas)
-        v_st1, t_st1 = calc_ind(val(res_setor_periodos, p1, num_rub), val(res_setor_periodos, p1, den_rub), casas)
-        v_op2, t_op2 = calc_ind(val(res_op_periodos, p2, num_rub), val(res_op_periodos, p2, den_rub), casas)
-        v_st2, t_st2 = calc_ind(val(res_setor_periodos, p2, num_rub), val(res_setor_periodos, p2, den_rub), casas)
+    for (nome_tab, nome_curto_graf, n_op1, d_op1, n_st1, d_st1,
+         n_op2, d_op2, n_st2, d_st2, casas, no_grafico) in definicao_indicadores:
+
+        v_op1, t_op1 = calc_ind(n_op1, d_op1, casas)
+        v_st1, t_st1 = calc_ind(n_st1, d_st1, casas)
+        v_op2, t_op2 = calc_ind(n_op2, d_op2, casas)
+        v_st2, t_st2 = calc_ind(n_st2, d_st2, casas)
 
         linhas_indicadores.append([nome_tab, t_op1, t_st1, t_op2, t_st2])
-        nomes_ind_graf.append(nome_curto_graf)
-        serie_op_p1.append(v_op1)
-        serie_st_p1.append(v_st1)
-        serie_op_p2.append(v_op2)
-        serie_st_p2.append(v_st2)
+
+        # Adiciona ao gráfico apenas os 3 últimos indicadores marcados com True
+        if no_grafico:
+            nomes_ind_graf.append(nome_curto_graf)
+            serie_op_p1.append(v_op1)
+            serie_st_p1.append(v_st1)
+            serie_op_p2.append(v_op2)
+            serie_st_p2.append(v_st2)
 
     caminho_graf_ind = os.path.join(pasta_temp, f"{item['id']}_indicadores_setor.png")
     graf_ind_ok = gerar_grafico_indicadores_setor(
         nomes_ind_graf, serie_op_p1, serie_st_p1, serie_op_p2, serie_st_p2, p1, p2, caminho_graf_ind
     ) if algum_registro else None
 
-    # Valores formatados para KPIs e Resumo Executivo (Bloco 8)
-    sinist_op_p1_txt = linhas_indicadores[0][1]
-    sinist_st_p1_txt = linhas_indicadores[0][2]
+    # Valores formatados dos indicadores de p2 (último período) para os KPIs e Resumo Executivo
     sinist_op_p2_txt = linhas_indicadores[0][3]
-    sinist_st_p2_txt = linhas_indicadores[0][4]
+    comb_op_p2_txt = linhas_indicadores[3][3]
+    multas_adm_op_p2_txt = linhas_indicadores[5][3]
+    multas_adm_st_p2_txt = linhas_indicadores[5][4]
+    jud_assist_op_p2_txt = linhas_indicadores[6][3]
+    jud_assist_st_p2_txt = linhas_indicadores[6][4]
 
     return {
         "id": item["id"],
@@ -1752,32 +1803,39 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
             "tem_dados": algum_registro,
             "periodo_1": p1,
             "periodo_2": p2,
-            # KPIs da Página 1 e Página 2
+            # 4 Cartões da Página 1 (todos do último período p2)
             "kpis": [
-                (f"CONTRAPRESTACAO ({p1})", formatar_moeda_brl(rec_op_p1) if algum_registro else "N/D"),
                 (f"CONTRAPRESTACAO ({p2})", formatar_moeda_brl(rec_op_p2) if algum_registro else "N/D"),
-                (f"SINISTRALIDADE OP. ({p2})", sinist_op_p2_txt),
-                (f"SINISTRALIDADE SETOR ({p2})", sinist_st_p2_txt),
+                (f"DESPESA ASSISTENCIAL ({p2})", formatar_moeda_brl(assist_op_p2) if algum_registro else "N/D"),
+                (f"SINISTRALIDADE ({p2})", sinist_op_p2_txt),
+                (f"INDICE COMBINADO ({p2})", comb_op_p2_txt),
+            ],
+            # 4 Cartões da Página 2 (Multas/Desp. Adm. e Desp. Judiciais/Assist. — Operadora vs. Setor em p2)
+            "kpis_pagina_2": [
+                (f"MULTAS / DESP. ADM. OP. ({p2})", multas_adm_op_p2_txt),
+                (f"MULTAS / DESP. ADM. SETOR ({p2})", multas_adm_st_p2_txt),
+                (f"DESP. JUDICIAIS / ASSIST. OP. ({p2})", jud_assist_op_p2_txt),
+                (f"DESP. JUDICIAIS / ASSIST. SETOR ({p2})", jud_assist_st_p2_txt),
             ],
             # Dados da Página 1 (Valores em R$)
             "colunas": ["Rubrica Contabil", "Conta(s)", f"{p1} (R$)", f"{p2} (R$)", f"% Rec. {p1}", f"% Rec. {p2}"],
             "linhas": linhas_tabela,
             "grafico": graf_valores_ok,
-            # Dados da Página 2 (6 Indicadores: Operadora vs. Setor)
+            # Dados da Página 2 (7 Indicadores: Operadora vs. Setor)
             "colunas_indicadores": ["Indicador Contabil", f"Op. {p1}", f"Setor {p1}", f"Op. {p2}", f"Setor {p2}"],
             "linhas_indicadores": linhas_indicadores,
             "grafico_indicadores": graf_ind_ok,
             "resumo_executivo": (
-                f"Contraprestacao: {formatar_moeda_brl(rec_op_p1)} ({p1}) e {formatar_moeda_brl(rec_op_p2)} ({p2}). "
-                f"Sinistralidade: {sinist_op_p1_txt} vs Setor {sinist_st_p1_txt} ({p1}); "
-                f"{sinist_op_p2_txt} vs Setor {sinist_st_p2_txt} ({p2}). "
-                f"Multas/Rec.: {linhas_indicadores[3][3]} vs Setor {linhas_indicadores[3][4]} ({p2}). "
-                f"Desp. Judiciais/Assist.: {linhas_indicadores[5][3]} vs Setor {linhas_indicadores[5][4]} ({p2})."
+                f"Contraprestacao ({p2}): {formatar_moeda_brl(rec_op_p2)} | Desp. Assistencial: {formatar_moeda_brl(assist_op_p2)}. "
+                f"Sinistralidade: {sinist_op_p2_txt} | Indice Combinado: {comb_op_p2_txt}. "
+                f"Multas/Desp. Adm.: {multas_adm_op_p2_txt} vs Setor {multas_adm_st_p2_txt} ({p2}). "
+                f"Desp. Judiciais/Assist.: {jud_assist_op_p2_txt} vs Setor {jud_assist_st_p2_txt} ({p2})."
                 if algum_registro
                 else f"Nenhum lancamento contabil encontrado no DIOPS ({p1}/{p2}) para o REG_ANS {termo_op}."
             ),
         },
     }
+
 
 # ------------------------------------------------------------------------------
 # MOTOR 8: RESUMO ANUAL DE PLANILHA EXCEL LOCAL (ESTILO BOLETIM AZUL PETRÓLEO)
@@ -2233,7 +2291,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         y_tab = y_sec + 9.0
         colunas = conteudo.get("colunas", [])
         linhas = conteudo.get("linhas", [])
-        larguras_col = [38.0, 22.0, 30.0, 30.0, 17.5, 17.5]
+        larguras_col = [37.0, 21.0, 29.0, 29.0, 19.5, 19.5]
         h_row = 9.0
 
         pdf.set_fill_color(15, 92, 117)
@@ -2305,7 +2363,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             subtitulo,
             "DIOPS | Pagina 2 de 2 (Indicadores vs. Setor)",
         )
-        desenhar_kpi_strip_ans(pdf, y_top=25.5, kpis=conteudo.get("kpis", []))
+        desenhar_kpi_strip_ans(pdf, y_top=25.5, kpis=conteudo.get("kpis_pagina_2", conteudo.get("kpis", [])))
 
         # Faixa de título da seção (Página 2)
         y_sec2 = 43.5
@@ -2324,7 +2382,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         cols_ind = conteudo.get("colunas_indicadores", [])
         linhas_ind = conteudo.get("linhas_indicadores", [])
         larguras_ind = [64.0, 20.0, 20.0, 20.0, 20.0]
-        h_row_ind = 10.0
+        h_row_ind = 8.8
 
         pdf.set_fill_color(15, 92, 117)
         pdf.set_draw_color(184, 212, 222)
