@@ -65,7 +65,8 @@ URL_PAINEL_TIR = "https://app.powerbi.com/view?r=eyJrIjoiNTEwMjc4MWItNjVlMi00NmI
 # Painel DIOPE
 URL_PAINEL_DIOPE = "https://app.powerbi.com/view?r=eyJrIjoiM2EyNGY3OGItNWZmYy00ZTJkLWI5YjAtMWU3OTFlZWNmNTYxIiwidCI6IjlkYmE0ODBjLTRmYTctNDJmNC1iYmEzLTBmYjEzNzVmYmU1ZiJ9"
 
-URL_PDF_1 = "https://www.gov.br/ans/pt-br/acesso-a-informacao/transparencia-e-prestacao-de-contas/prestacao-de-contas/Relatorio_anual_de_gestao__RAG_2025_r07.pdf"
+# URL_PDF_1 = "https://www.gov.br/ans/pt-br/acesso-a-informacao/transparencia-e-prestacao-de-contas/prestacao-de-contas/Relatorio_anual_de_gestao__RAG_2025_r07.pdf"
+
 URL_NIP_PDA_2023 = "https://dadosabertos.ans.gov.br/FTP/PDA/demandas_dos_consumidores_nip/pda-013-demandas_dos_consumidores_nip-2023.csv"
 URL_NIP_PDA_2024 = "https://dadosabertos.ans.gov.br/FTP/PDA/demandas_dos_consumidores_nip/pda-013-demandas_dos_consumidores_nip-2024.csv"
 URL_NIP_PDA_2025 = "https://dadosabertos.ans.gov.br/FTP/PDA/demandas_dos_consumidores_nip/pda-013-demandas_dos_consumidores_nip-2025.csv"
@@ -168,19 +169,19 @@ CATALOGO_RELATORIO = [
 
     
  # --- ITEM 5: TABELA 4.15 DO RELATÓRIO ANUAL DE GESTÃO (PDF PÚBLICO) ---
-    {
-        "id": "rag_2025_tab_4_15",
-        "tipo": "pdf_tabela",
-        "nome_menu": "RAG 2025 (PDF) - Tabela 4.15: Demandas de Reclamação (2019-2025)",
-        "titulo_pdf": "Demandas de Reclamacao Cadastradas - Setor (2019-2025)",
-        "ativo_por_padrao": True,
-        "config": {
-            "url": URL_PDF_1,
-            "pagina": 125,               # Página do arquivo PDF onde está a Tabela 4.15
-            "indice_tabela": 0,          # Primeira tabela da página 125
-            "texto_intro": "Abaixo, temos o total de demandas de reclamação cadastradas."
-        }
-    },
+ #   {
+ #       "id": "rag_2025_tab_4_15",
+ #       "tipo": "pdf_tabela",
+ #       "nome_menu": "RAG 2025 (PDF) - Tabela 4.15: Demandas de Reclamação (2019-2025)",
+ #       "titulo_pdf": "Demandas de Reclamacao Cadastradas - Setor (2019-2025)",
+ #       "ativo_por_padrao": True,
+ #       "config": {
+ #           "url": URL_PDF_1,
+ #           "pagina": 125,               # Página do arquivo PDF onde está a Tabela 4.15
+ #           "indice_tabela": 0,          # Primeira tabela da página 125
+ #           "texto_intro": "Abaixo, temos o total de demandas de reclamação cadastradas."
+ #       }
+ #   },
 
  # --- ITEM 6: ESTATÍSTICAS DE DEMANDAS NIP (DADOS ABERTOS CSV ANS) ---
     {
