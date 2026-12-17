@@ -1256,210 +1256,127 @@ def montar_tabela_e_grafico_pda(serie_categorica, ordem_fixa, titulo_grafico, ca
         "lider": f"{lider_nome} ({lider_pct:.1f}%)" if maior_qtd >= 0 else "N/D",
     }
 
-
-
-
-def executar_motor_csv_nip(item, termo_op, pasta_temp, mes_ini_param=None, ano_ini_param=None, mes_fim_param=None, ano_fim_param=None):
-    """Lê os CSVs anuais do PDA NIP (2023-2026), filtra operadora/período, deduplica NR_DEMANDA e gera tabelas/gráficos."""
+def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp):
+    """Processa os Dados Abertos NIP (PDA) por NR_DEMANDA único em 4 dimensões."""
     cfg = item["config"]
     urls_por_ano = cfg.get("urls_por_ano", {})
 
-    # Converte os meses selecionados na interface (ex: 'jan') para número (1..12) usando MESES_PARA_NUM
-    mapa_meses = {"jan": 1, "fev": 2, "mar": 3, "abr": 4, "mai": 5, "jun": 6,
-                  "jul": 7, "ago": 8, "set": 9, "out": 10, "nov": 11, "dez": 12}
-    m_ini = int(mes_ini) if str(mes_ini).isdigit() else mapa_meses.get(str(mes_ini).strip().lower()[:3], 1)
-    a_ini = int(ano_ini)
-    m_fim = int(mes_fim) if str(mes_fim).isdigit() else mapa_meses.get(str(mes_fim).strip().lower()[:3], 12)
-    a_fim = int(ano_fim)
+    if usar_padrao:
+        anos_alvo = sorted(urls_por_ano.keys(), key=lambda x: int(x))[-1:]
+        dt_ini_num, dt_fim_num = None, None
+        periodo_txt = f"Ano {anos_alvo[0]}" if anos_alvo else "Padrao"
+    else:
+        mapa_m = {
+            "jan": 1, "fev": 2, "mar": 3, "abr": 4, "mai": 5, "jun": 6,
+            "jul": 7, "ago": 8, "set": 9, "out": 10, "nov": 11, "dez": 12
+        }
+        dt_ini_num = int(ano_ini) * 100 + mapa_m.get(mes_ini.lower().strip(), 1)
+        dt_fim_num = int(ano_fim) * 100 + mapa_m.get(mes_fim.lower().strip(), 12)
+        anos_alvo = [
+            ano for ano in sorted(urls_por_ano.keys(), key=lambda x: int(x))
+            if int(ano_ini) <= int(ano) <= int(ano_fim)
+        ]
+        periodo_txt = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
 
-    ym_ini = a_ini * 100 + m_ini
-    ym_fim = a_fim * 100 + m_fim
-    if ym_ini > ym_fim:
-        ym_ini, ym_fim = ym_fim, ym_ini
+    termo_digits = re.sub(r"\D", "", termo_op)
+    termo_upper = termo_op.strip().upper()
+    dfs_filtrados = []
 
-    anos_necessarios = [ano for ano in sorted(urls_por_ano.keys()) if a_ini <= int(ano) <= a_fim]
-    dfs = []
-
-    for ano in anos_necessarios:
-        url_csv = urls_por_ano[ano]
-        # Lê primeiro em UTF-8 para preservar acentos (NÚCLEO, EXCEÇÃO, Adesão) e usa Latin-1 como fallback
+    for ano in anos_alvo:
+        url_csv = urls_por_ano.get(ano)
+        if not url_csv:
+            continue
         try:
-            df_ano = pd.read_csv(url_csv, sep=";", encoding="utf-8-sig", dtype=str, low_memory=False)
-        except Exception:
             df_ano = pd.read_csv(url_csv, sep=";", encoding="latin-1", dtype=str, low_memory=False)
-        dfs.append(df_ano)
+        except Exception:
+            try:
+                df_ano = pd.read_csv(url_csv, sep=";", encoding="utf-8", dtype=str, low_memory=False)
+            except Exception:
+                continue
 
-    periodo_txt = f"{MESES_NOMES[m_ini].lower()}/{a_ini} a {MESES_NOMES[m_fim].lower()}/{a_fim}"
+        col_reg = encontrar_coluna_csv(df_ano, ["REGISTRO_OPERADORA", "CD_OPERADORA", "REG_ANS"])
+        col_nome = encontrar_coluna_csv(df_ano, ["NOME_OPERADORA", "RAZAO_SOCIAL", "NO_RAZAO_SOCIAL"])
+        col_dem = encontrar_coluna_csv(df_ano, ["NR_DEMANDA", "NUMERO_DEMANDA", "ID_DEMANDA"])
+        if not col_dem:
+            continue
 
-    if not dfs:
-        return {
-            "id": item["id"],
-            "formato": "estatisticas_nip",
-            "titulo": item.get("titulo_pdf", "Estatisticas de Demandas NIP - Perfil dos Beneficiarios"),
-            "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_txt} | Sem arquivos para o periodo",
-            "conteudo": {"tem_dados": False},
-        }
+        # 1. Filtro por operadora (código normalizado sem zeros à esquerda ou razão social)
+        mask_op = pd.Series(False, index=df_ano.index)
+        if termo_digits and col_reg:
+            reg_norm = df_ano[col_reg].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.lstrip("0")
+            mask_op = mask_op | (reg_norm == termo_digits.lstrip("0"))
+        if col_nome:
+            mask_op = mask_op | df_ano[col_nome].fillna("").astype(str).str.upper().str.contains(re.escape(termo_upper), na=False)
 
-    df = pd.concat(dfs, ignore_index=True)
+        df_sub = df_ano[mask_op].copy()
+        if df_sub.empty:
+            continue
 
-    # Identifica dinamicamente as colunas da base PDA NIP
-    col_reg = encontrar_coluna_csv(df, ["REGISTRO_OPERADORA", "CD_OPERADORA", "REG_ANS"])
-    col_nome_op = encontrar_coluna_csv(df, ["RAZAO_SOCIAL", "NM_OPERADORA", "OPERADORA"])
-    col_ano = encontrar_coluna_csv(df, ["ANO_REFERENCIA", "ANO"])
-    col_mes = encontrar_coluna_csv(df, ["MES_REFERENCIA", "MES"])
-    col_demanda = encontrar_coluna_csv(df, ["NR_DEMANDA", "ID_DEMANDA"])
+        # 2. Filtro por período usando ANO_REFERENCIA e MES_REFERENCIA (AAAAMM)
+        if dt_ini_num and dt_fim_num:
+            col_ano_ref = encontrar_coluna_csv(df_sub, ["ANO_REFERENCIA", "ANO"])
+            col_mes_ref = encontrar_coluna_csv(df_sub, ["MES_REFERENCIA", "MES"])
+            col_comp = encontrar_coluna_csv(df_sub, ["COMPETENCIA", "DT_NOTIFICACAO", "DATA_NOTIFICACAO", "ANO_MES"])
 
-    col_nasc = encontrar_coluna_csv(df, ["DT_NASCIMENTO", "DATA_NASCIMENTO"])
-    col_idade = encontrar_coluna_csv(df, ["IDADE", "NR_IDADE", "FAIXA_ETARIA"])
-    col_sexo = encontrar_coluna_csv(df, ["TP_SEXO", "SEXO"])
-    col_plano = encontrar_coluna_csv(df, ["DE_TIPO_CONTRATACAO", "TIPO_CONTRATACAO", "CONTRATACAO"])
-    col_classif = encontrar_coluna_csv(df, ["DE_CLASSIFICACAO_NIP", "CLASSIFICACAO_NIP", "CLASSIFICACAO"])
+            if col_ano_ref and col_mes_ref:
+                ano_num = pd.to_numeric(
+                    df_sub[col_ano_ref].fillna("").astype(str).str.replace(r"\D", "", regex=True),
+                    errors="coerce",
+                )
+                mes_num = pd.to_numeric(
+                    df_sub[col_mes_ref].fillna("").astype(str).str.replace(r"\D", "", regex=True),
+                    errors="coerce",
+                )
+                comp_num = (ano_num * 100) + mes_num
+                df_sub = df_sub[(comp_num >= dt_ini_num) & (comp_num <= dt_fim_num)]
+            elif col_comp:
+                comp_digits = df_sub[col_comp].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.slice(0, 6)
+                comp_num = pd.to_numeric(comp_digits, errors="coerce")
+                df_sub = df_sub[(comp_num >= dt_ini_num) & (comp_num <= dt_fim_num)]
 
-    # Filtra pela operadora (normalizando zeros à esquerda se for código numérico)
-    termo_limpo = termo_op.strip()
-    if termo_limpo.isdigit() and col_reg:
-        reg_norm = df[col_reg].fillna("").astype(str).str.replace(r"\D", "", regex=True).str.lstrip("0")
-        mask_op = reg_norm == termo_limpo.lstrip("0")
-    elif col_nome_op:
-        mask_op = df[col_nome_op].fillna("").astype(str).str.contains(termo_limpo, case=False, na=False)
+        if not df_sub.empty:
+            dfs_filtrados.append(df_sub)
+
+    if dfs_filtrados:
+        df_total = pd.concat(dfs_filtrados, ignore_index=True)
+        col_dem = encontrar_coluna_csv(df_total, ["NR_DEMANDA", "NUMERO_DEMANDA", "ID_DEMANDA"])
+        df_unicos = df_total.drop_duplicates(subset=[col_dem]).copy()
     else:
-        mask_op = pd.Series([True] * len(df), index=df.index)
+        df_unicos = pd.DataFrame()
 
-    # Filtra pelo intervalo de ANO_REFERENCIA e MES_REFERENCIA
-    if col_ano and col_mes:
-        ano_num = pd.to_numeric(df[col_ano], errors="coerce").fillna(0).astype(int)
-        mes_num = pd.to_numeric(df[col_mes], errors="coerce").fillna(0).astype(int)
-        ym_serie = ano_num * 100 + mes_num
-        mask_data = (ym_serie >= ym_ini) & (ym_serie <= ym_fim)
+    total_demandas = len(df_unicos)
+
+    if total_demandas > 0:
+        col_idade = encontrar_coluna_csv(df_unicos, ["IDADE_BENEFICIARIO", "IDADE"])
+        col_sexo = encontrar_coluna_csv(df_unicos, ["SEXO_BENEFICIARIO", "SEXO"])
+        col_plano = encontrar_coluna_csv(df_unicos, ["TIPO_PLANO_CONTRATADO", "CONTRATACAO", "TIPO_CONTRATACAO"])
+        col_classif = encontrar_coluna_csv(df_unicos, ["CLASSIFICACAO_NIP", "CLASSIFICACAO"])
+
+        s_idade = df_unicos[col_idade].apply(classificar_faixa_etaria_pda) if col_idade else pd.Series(["Nao informado"] * total_demandas)
+        s_sexo = df_unicos[col_sexo].fillna("Nao informado").astype(str).str.strip().replace({"": "Nao informado", "nan": "Nao informado"}) if col_sexo else pd.Series(["Nao informado"] * total_demandas)
+        s_plano = df_unicos[col_plano].fillna("Nao informado").astype(str).str.strip().replace({"": "Nao informado", "nan": "Nao informado"}) if col_plano else pd.Series(["Nao informado"] * total_demandas)
+        s_classif = df_unicos[col_classif].fillna("Nao informado").astype(str).str.strip().replace({"": "Nao informado", "nan": "Nao informado"}) if col_classif else pd.Series(["Nao informado"] * total_demandas)
     else:
-        mask_data = pd.Series([True] * len(df), index=df.index)
+        s_idade = s_sexo = s_plano = s_classif = pd.Series(dtype=str)
 
-    df_op = df[mask_op & mask_data].copy()
+    ordem_faixas = ["0-17", "18-29", "30-39", "40-49", "50-59", "60-79", "80+", "Nao informado"]
 
-    # Deduplica pela coluna NR_DEMANDA (mantém a ocorrência mais recente)
-    if col_demanda and not df_op.empty:
-        df_op = df_op.drop_duplicates(subset=[col_demanda], keep="last")
-
-    total_demandas = len(df_op)
-    if total_demandas == 0:
-        return {
-            "id": item["id"],
-            "formato": "estatisticas_nip",
-            "titulo": item.get("titulo_pdf", "Estatisticas de Demandas NIP - Perfil dos Beneficiarios"),
-            "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_txt} | Demandas Unicas: 0",
-            "conteudo": {"tem_dados": False},
-        }
-
-    # Calcula a idade e classifica nas faixas etárias (0-17 a 80+)
-    if col_nasc:
-        nasc_dt = pd.to_datetime(df_op[col_nasc], dayfirst=True, errors="coerce")
-        ref_dt = pd.Timestamp(year=a_fim, month=m_fim, day=28)
-        idades = ((ref_dt - nasc_dt).dt.days / 365.25)
-    elif col_idade:
-        idades = pd.to_numeric(df_op[col_idade], errors="coerce")
-    else:
-        idades = pd.Series([np.nan] * total_demandas, index=df_op.index)
-
-    df_op["_faixa_etaria"] = idades.apply(classificar_faixa_etaria_pda)
-
-    # Helper interno para reparar eventuais textos com dupla codificação (ex: NÃšCLEO -> NÚCLEO)
-    def reparar_texto_csv(serie):
-        def _fix(val):
-            s = str(val).strip()
-            if "Ã" in s:
-                try:
-                    return s.encode("latin-1").decode("utf-8")
-                except Exception:
-                    return s
-            return s
-        return serie.fillna("Nao informado").apply(_fix)
-
-    # Aplica limpeza de acentuação nas colunas categóricas antes de gerar tabelas e gráficos
-    if col_sexo:
-        df_op[col_sexo] = reparar_texto_csv(df_op[col_sexo])
-    if col_plano:
-        df_op[col_plano] = reparar_texto_csv(df_op[col_plano])
-    if col_classif:
-        df_op[col_classif] = reparar_texto_csv(df_op[col_classif])
-
-    # Helper para buscar o percentual exato de uma categoria na tabela gerada (ignorando acentos)
-    def buscar_pct_categoria(tabela_dict, termo_busca):
-        alvo = unicodedata.normalize("NFKD", termo_busca).encode("ASCII", "ignore").decode("ASCII").upper()
-        for row in tabela_dict.get("linhas", [])[:-1]:  # Ignora a linha de Total
-            cat_norm = unicodedata.normalize("NFKD", str(row[0])).encode("ASCII", "ignore").decode("ASCII").upper()
-            if cat_norm == alvo:
-                return str(row[2])  # Retorna o percentual já formatado (ex: "60,64%")
-        return "0,00%"
-
-    # Gera tabelas e gráficos das 4 dimensões
-    tab_idade, graf_idade = montar_tabela_e_grafico_pda(
-        df_op["_faixa_etaria"], ORDEM_FAIXAS_ETARIAS,
-        "Distribuicao por Faixa Etaria (NR_DEMANDA)",
-        os.path.join(pasta_temp, f"{item['id']}_idade.png"),
-    )
-    tab_sexo, graf_sexo = montar_tabela_e_grafico_pda(
-        df_op[col_sexo] if col_sexo else pd.Series(["Nao informado"] * total_demandas),
-        ["F", "M", "Nao informado"],
-        "Distribuicao por Sexo do Beneficiario (NR_DEMANDA)",
-        os.path.join(pasta_temp, f"{item['id']}_sexo.png"),
-    )
-    tab_plano, graf_plano = montar_tabela_e_grafico_pda(
-        df_op[col_plano] if col_plano else pd.Series(["Nao informado"] * total_demandas),
-        None,
-        "Distribuicao por Tipo de Plano Contratado (NR_DEMANDA)",
-        os.path.join(pasta_temp, f"{item['id']}_plano.png"),
-    )
-    tab_classif, graf_classif = montar_tabela_e_grafico_pda(
-        df_op[col_classif] if col_classif else pd.Series(["Nao informado"] * total_demandas),
-        None,
-        "Distribuicao por Classificacao NIP (NR_DEMANDA)",
-        os.path.join(pasta_temp, f"{item['id']}_classificacao.png"),
-    )
-
-    # Líderes e percentuais específicos para os cartões superiores (KPI Strip)
-    lider_idade = extrair_lider_tabela(tab_idade)
-    lider_plano = extrair_lider_tabela(tab_plano)
-    pct_fem = buscar_pct_categoria(tab_sexo, "F")
-    pct_masc = buscar_pct_categoria(tab_sexo, "M")
-    pct_inativa = buscar_pct_categoria(tab_classif, "INATIVA")
-    pct_nucleo = buscar_pct_categoria(tab_classif, "NUCLEO")
-    total_fmt = f"{total_demandas:,}".replace(",", ".")
+    res_idade = montar_tabela_e_grafico_pda(s_idade, ordem_faixas, "Distribuicao por Faixa Etaria (NR_DEMANDA)", os.path.join(pasta_temp, f"{item['id']}_idade.png"), total_demandas)
+    res_sexo = montar_tabela_e_grafico_pda(s_sexo, None, "Distribuicao por Sexo do Beneficiario (NR_DEMANDA)", os.path.join(pasta_temp, f"{item['id']}_sexo.png"), total_demandas)
+    res_plano = montar_tabela_e_grafico_pda(s_plano, None, "Distribuicao por Tipo de Plano Contratado (NR_DEMANDA)", os.path.join(pasta_temp, f"{item['id']}_plano.png"), total_demandas)
+    res_classif = montar_tabela_e_grafico_pda(s_classif, None, "Distribuicao por Classificacao NIP (NR_DEMANDA)", os.path.join(pasta_temp, f"{item['id']}_classif.png"), total_demandas)
 
     return {
-        "id": item["id"],
         "formato": "estatisticas_nip",
-        "titulo": item.get("titulo_pdf", "Estatisticas de Demandas NIP - Perfil dos Beneficiarios"),
-        "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_txt} | Demandas Unicas (NR_DEMANDA): {total_fmt}",
+        "titulo": item.get("titulo_pdf", "PDA da NIP - Perfil Demografico, Contratacao e Classificacao"),
+        "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_txt} | Demandas Unicas (NR_DEMANDA): {total_demandas:,}".replace(",", "."),
         "conteudo": {
-            "tem_dados": True,
-            # 4 Cartões da Página 1 (Perfil Demográfico)
-            "kpis_pagina_1": [
-                ("DEMANDAS NIP", total_fmt),
-                ("FAIXA ETARIA PREDOMINANTE", lider_idade),
-                ("SEXO FEMININO", pct_fem),
-                ("SEXO MASCULINO", pct_masc),
-            ],
-            # 4 Cartões da Página 2 (Contratação e Classificação)
-            "kpis_pagina_2": [
-                ("DEMANDAS NIP", total_fmt),
-                ("TIPO DE PLANO LIDER", lider_plano),
-                ("INATIVA (%)", pct_inativa),
-                ("NUCLEO (%)", pct_nucleo),
-            ],
-            "pagina_1": [
-                ("1. Distribuicao por Faixa Etaria (0-17 a 80+)", tab_idade, graf_idade),
-                ("2. Distribuicao por Sexo do Beneficiario", tab_sexo, graf_sexo),
-            ],
-            "pagina_2": [
-                ("3. Distribuicao por Tipo de Plano Contratado", tab_plano, graf_plano),
-                ("4. Distribuicao por Classificacao NIP", tab_classif, graf_classif),
-            ],
-            "resumo_executivo": (
-                f"Total de {total_fmt} demandas NIP unicas ({periodo_txt}). "
-                f"Faixa etaria lider: {lider_idade} | Feminino: {pct_fem} | Masculino: {pct_masc}. "
-                f"Plano lider: {lider_plano} | INATIVA: {pct_inativa} | NUCLEO: {pct_nucleo}."
-            ),
-        },
+            "total_demandas": total_demandas,
+            "tabela_idade": res_idade["tabela"], "grafico_idade": res_idade["grafico"], "lider_idade": res_idade["lider"],
+            "tabela_sexo": res_sexo["tabela"], "grafico_sexo": res_sexo["grafico"], "lider_sexo": res_sexo["lider"],
+            "tabela_plano": res_plano["tabela"], "grafico_plano": res_plano["grafico"], "lider_plano": res_plano["lider"],
+            "tabela_classif": res_classif["tabela"], "grafico_classif": res_classif["grafico"], "lider_classif": res_classif["lider"],
+        }
     }
 
 # ------------------------------------------------------------------------------
@@ -3089,5 +3006,3 @@ if prontos:
                 use_container_width=True,
                 key="dl_pdf_executivo",
             )
-
-
