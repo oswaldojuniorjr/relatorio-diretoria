@@ -1264,11 +1264,13 @@ def executar_motor_csv_nip(item, termo_op, pasta_temp, mes_ini_param=None, ano_i
     cfg = item["config"]
     urls_por_ano = cfg.get("urls_por_ano", {})
 
-    # Obtém os meses/anos a partir das variáveis da interface (mes_ini, ano_ini, mes_fim, ano_fim)
-    m_ini = int(plano_datas["mes_ini"])
-    a_ini = int(plano_datas["ano_ini"])
-    m_fim = int(plano_datas["mes_fim"])
-    a_fim = int(plano_datas["ano_fim"])
+    # Converte os meses selecionados na interface (ex: 'jan') para número (1..12) usando MESES_PARA_NUM
+    mapa_meses = {"jan": 1, "fev": 2, "mar": 3, "abr": 4, "mai": 5, "jun": 6,
+                  "jul": 7, "ago": 8, "set": 9, "out": 10, "nov": 11, "dez": 12}
+    m_ini = int(mes_ini) if str(mes_ini).isdigit() else mapa_meses.get(str(mes_ini).strip().lower()[:3], 1)
+    a_ini = int(ano_ini)
+    m_fim = int(mes_fim) if str(mes_fim).isdigit() else mapa_meses.get(str(mes_fim).strip().lower()[:3], 12)
+    a_fim = int(ano_fim)
 
     ym_ini = a_ini * 100 + m_ini
     ym_fim = a_fim * 100 + m_fim
