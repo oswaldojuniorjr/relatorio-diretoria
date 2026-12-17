@@ -2943,8 +2943,8 @@ def _executar_orquestracao_bloco7(
             estado_nav = {"url_atual": None, "pagina_atual": 1}
 
             for passo, (idx_original, item) in enumerate(ordem_execucao):
-                # Reserva até 95% da barra para o processamento de todos os motores
-                pct_inicio = round((passo / total_etapas) * 0.95, 2)
+                # Reserva até 85% da barra para o processamento de todos os motores
+                pct_inicio = round((passo / total_etapas) * 0.85, 2)
                 barra_progresso.progress(
                     pct_inicio,
                     text=f"Processando ({passo + 1}/{total_etapas}): {item['nome_menu']}...",
