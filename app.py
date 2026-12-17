@@ -41,7 +41,7 @@ instalar_navegador()
 
 ANO_ATUAL = datetime.now().year
 MESES_LISTA = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
-ANOS_LISTA = [str(a) for a in range(2023, ANO_ATUAL+1)]
+ANOS_LISTA = [str(a) for a in range(2024, ANO_ATUAL+1)]
 
 # ==============================================================================
 # BLOCO 2: CATÁLOGO DECLARATIVO DE FONTES E PÁGINAS DO RELATÓRIO
