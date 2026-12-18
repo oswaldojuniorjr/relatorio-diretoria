@@ -319,7 +319,6 @@ CATALOGO_RELATORIO = [
             ],
         },
     },
-]
     
     # ==========================================================================
     # MODELOS PRONTOS PARA EXPANSÃO FUTURA (DESCOMENTE E PREENCHA QUANDO QUISER)
