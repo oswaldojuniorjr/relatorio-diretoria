@@ -79,6 +79,9 @@ URL_CONTABEIS_2026 = "https://dadosabertos.ans.gov.br/FTP/PDA/demonstracoes_cont
 # ARQUIVO LOCAL - CARREGADO NO GITHUB, PASTA DADOS
 ARQUIVO_LOCAL_1 = "dados/dados_relatorio_local_csv.zip"
 
+
+
+
 CATALOGO_RELATORIO = [
     # --- ITEM 1: ATIVO E FUNCIONANDO (PAINEL 1 - PÁG. 3) ---
     {
@@ -86,6 +89,7 @@ CATALOGO_RELATORIO = [
         "tipo": "powerbi",
         "nome_menu": "Painel 1 - Pág. 3: Demandas NIP - Visão por UF",
         "titulo_pdf": "Demandas NIP - Visao por UF",
+        "rotulo_fonte": "Painel NIP - ANS (Visao por UF)",  # Texto curto clicável no rodapé
         "ativo_por_padrao": True,
         "config": {
             "url": URL_PAINEL_NIP,
@@ -94,11 +98,10 @@ CATALOGO_RELATORIO = [
             "regra_operadora": "padrao_busca_texto",
             "regra_periodo": "arvore_ano_mes",
             "params_periodo": {
-                "cliques_selecionar_tudo": 2,    # 2 cliques na Pág. 3
+                "cliques_selecionar_tudo": 2,
                 "ano_aberto_padrao": ANO_ATUAL,
                 "idx_dropdown_periodo": 2
             },
-            # Lista opcional de filtros extras da página (ex: UF, Porte, etc.)
             "filtros_extras": []
         }
     },
@@ -109,6 +112,7 @@ CATALOGO_RELATORIO = [
         "tipo": "powerbi",
         "nome_menu": "Painel 1 - Pág. 4: Histórico - Quantitativo de Demandas NIP",
         "titulo_pdf": "Historico - Quantitativo de Demandas NIP",
+        "rotulo_fonte": "Painel NIP - ANS (Historico Quantitativo)",  # Texto curto clicável no rodapé
         "ativo_por_padrao": True,
         "config": {
             "url": URL_PAINEL_NIP,
@@ -117,7 +121,7 @@ CATALOGO_RELATORIO = [
             "regra_operadora": "padrao_busca_texto",
             "regra_periodo": "arvore_ano_mes",
             "params_periodo": {
-                "cliques_selecionar_tudo": 2,    # 2 cliques na Pág. 4
+                "cliques_selecionar_tudo": 2,
                 "ano_aberto_padrao": 2023,
                 "idx_dropdown_periodo": 1
             },
@@ -125,12 +129,13 @@ CATALOGO_RELATORIO = [
         }
     },
 
-     # --- ITEM 3: PAINEL 1 - PÁG. 6 (2 PRINTS: VISÃO GERAL + TABELA TEMA/SUBTEMA) ---
+    # --- ITEM 3: PAINEL 1 - PÁG. 6 (2 PRINTS: VISÃO GERAL + TABELA TEMA/SUBTEMA) ---
     {
         "id": "p1_pag6",
         "tipo": "powerbi",
         "nome_menu": "Painel 1 - Pág. 6: Visão por Operadora",
         "titulo_pdf": "Visao por Operadora - Demandas x Beneficiarios",
+        "rotulo_fonte": "Painel NIP - ANS (Visao por Operadora)",  # Texto curto clicável no rodapé
         "ativo_por_padrao": True,
         "config": {
             "url": URL_PAINEL_NIP,
@@ -160,17 +165,17 @@ CATALOGO_RELATORIO = [
         "tipo": "powerbi",
         "nome_menu": "Painel 2 - Pág. 23: Indicadores de Resultado (Margem de Lucro Líquido)",
         "titulo_pdf": "Indicadores de Resultado - Margem de Lucro Liquido",
+        "rotulo_fonte": "Painel DIOPE - ANS (Indicadores de Resultado)",  # Texto curto clicável no rodapé
         "ativo_por_padrao": True,
         "config": {
             "url": URL_PAINEL_DIOPE,
             "pagina": 23,
             "modo_rapido": True,
-            "regra_operadora": "desmarcar_tudo_e_buscar",  
-            "regra_periodo": None,                   # Esta página não possui filtro de período
+            "regra_operadora": "desmarcar_tudo_e_buscar",
+            "regra_periodo": None,
             "filtros_extras": []
         }
     },
-
     
  # --- ITEM 5: TABELA 4.15 DO RELATÓRIO ANUAL DE GESTÃO (PDF PÚBLICO) ---
  #   {
@@ -178,6 +183,7 @@ CATALOGO_RELATORIO = [
  #       "tipo": "pdf_tabela",
  #       "nome_menu": "RAG 2025 (PDF) - Tabela 4.15: Demandas de Reclamação (2019-2025)",
  #       "titulo_pdf": "Demandas de Reclamacao Cadastradas - Setor (2019-2025)",
+ #       "rotulo_fonte": "Relatorio Anual de Gestao ANS 2025 (PDF)"
  #       "ativo_por_padrao": False,
  #       "config": {
  #           "url": URL_PDF_1,
@@ -186,13 +192,15 @@ CATALOGO_RELATORIO = [
  #           "texto_intro": "Abaixo, temos o total de demandas de reclamação cadastradas."
  #       }
  #   },
-
- # --- ITEM 6: ESTATÍSTICAS DE DEMANDAS NIP (DADOS ABERTOS CSV ANS) ---
+    
+    # --- ITEM 6: ESTATÍSTICAS DE DEMANDAS NIP (DADOS ABERTOS CSV ANS) ---
+    # (Nota: Os links dos CSVs consultados são montados dinamicamente por ano no Motor 6)
     {
         "id": "csv_nip_estatisticas",
         "tipo": "csv_estatisticas_nip",
         "nome_menu": "Dados Abertos ANS (CSV): Estatísticas NIP (Faixa Etária e Sexo)",
         "titulo_pdf": "Estatisticas de Demandas NIP - Perfil dos Beneficiarios",
+        "rotulo_fonte": "Dados Abertos ANS - PDA NIP",  # Prefixo usado com cada ano consultado
         "ativo_por_padrao": True,
         "config": {
             "urls_por_ano": {
@@ -204,27 +212,27 @@ CATALOGO_RELATORIO = [
         }
     },
 
-        # --- ITEM 7: PAINEL 3 (IGR) - PÁG. 7 (2 PRINTS: MÉDICO-HOSPITALAR + ODONTOLÓGICO) ---
+    # --- ITEM 7: PAINEL 3 (IGR) - PÁG. 7 (2 PRINTS: MÉDICO-HOSPITALAR + ODONTOLÓGICO) ---
     {
         "id": "p3_pag7",
         "tipo": "powerbi",
         "nome_menu": "Painel 3 (IGR) - Pág. 7: Visão por Operadora (Médico-Hospitalar e Odontológico)",
-        "titulo_pdf": "IGR - Segmento Medico Hospitalar",  # Título da 1ª página capturada (cobertura padrão)
+        "titulo_pdf": "IGR - Segmento Medico Hospitalar",
+        "rotulo_fonte": "Painel IGR - ANS (Visao por Operadora)",  # Texto curto clicável no rodapé
         "ativo_por_padrao": True,
         "config": {
             "url": URL_PAINEL_IGR,
-            "pagina": 7,                                   # Navega até a página 7 de 8 ("Visão por Operadora")
+            "pagina": 7,
             "modo_rapido": True,
-            "regra_operadora": "padrao_busca_texto",       # Abre slicer 'Operadora', digita registro e seleciona
-            "regra_periodo": "arvore_ano_mes",             # Abre 'Período desejado' e marca os meses
+            "regra_operadora": "padrao_busca_texto",
+            "regra_periodo": "arvore_ano_mes",
             "params_periodo": {
-                "cliques_selecionar_tudo": 2,              # 2 cliques em 'Selecionar tudo' para desmarcar 2025/2026
-                "ano_aberto_padrao": None,                 # Nenhum ano histórico vem expandido por padrão
-                "idx_dropdown_periodo": 2,                 # 3º dropdown da barra (índice 2)
-                "sempre_marcar_meses": True                # Força expandir a setinha do ano e marcar mês a mês
+                "cliques_selecionar_tudo": 2,
+                "ano_aberto_padrao": None,
+                "idx_dropdown_periodo": 2,
+                "sempre_marcar_meses": True
             },
             "filtros_extras": [],
-            # Captura adicional executada logo após o print principal (Médico-hospitalar)
             "capturas_extras": [
                 {
                     "id_sufixo": "odontologico",
@@ -235,44 +243,44 @@ CATALOGO_RELATORIO = [
         }
     },
 
-        # --- ITEM 8: PAINEL 4 (TIR) - PÁG. 7 (VISÃO POR OPERADORA) ---
+    # --- ITEM 8: PAINEL 4 (TIR) - PÁG. 7 (VISÃO POR OPERADORA) ---
     {
         "id": "p4_pag7_tir",
         "tipo": "powerbi",
         "nome_menu": "Painel 4 (TIR) - Pág. 7: Visão por Operadora",
         "titulo_pdf": "Taxa de Intermediacao Resolvida (TIR) - Visao por Operadora",
+        "rotulo_fonte": "Painel TIR - ANS (Visao por Operadora)",  # Texto curto clicável no rodapé
         "ativo_por_padrao": True,
         "config": {
             "url": URL_PAINEL_TIR,
-            "pagina": 7,                                   # Navega até a página 7 de 8 ("Visão por Operadora")
-            "modo_rapido": True,                           # Ativa abertura inteligente e troca rápida de páginas
-            "regra_operadora": "padrao_busca_texto",       # Abre slicer 'Operadora:', digita registro e seleciona
-            "regra_periodo": "arvore_ano_mes",             # Abre 'Período desejado' e marca os meses
+            "pagina": 7,
+            "modo_rapido": True,
+            "regra_operadora": "padrao_busca_texto",
+            "regra_periodo": "arvore_ano_mes",
             "params_periodo": {
-                "cliques_selecionar_tudo": 2,              # 0 cliques: 'Selecionar tudo' já vem desmarcado ('Todos')
-                "ano_aberto_padrao": None,                 # Todos os anos vêm recolhidos por padrão
-                "idx_dropdown_periodo": 2,                 # 3º dropdown da barra superior (índice 2)
-                "sempre_marcar_meses": True                # Expande a setinha do ano e marca mês a mês
+                "cliques_selecionar_tudo": 2,
+                "ano_aberto_padrao": None,
+                "idx_dropdown_periodo": 2,
+                "sempre_marcar_meses": True
             },
             "filtros_extras": []
         }
     },
-    
-        # --- ITEM 9: DEMONSTRAÇÕES CONTÁBEIS DIOPS (ARQUIVOS ZIP DADOS ABERTOS ANS) ---
+
+    # --- ITEM 9: DEMONSTRAÇÕES CONTÁBEIS DIOPS (ARQUIVOS ZIP DADOS ABERTOS ANS) ---
+    # (Nota: Os links dos ZIPs consultados são montados dinamicamente por trimestre no Motor 7)
     {
         "id": "diops_contabil_zip",
         "tipo": "zip_contabil_ans",
         "nome_menu": "Dados Abertos ANS (ZIP): Demonstrações Contábeis (4T2025 e 3T2026)",
         "titulo_pdf": "Demonstracoes Contabeis (DIOPS) - Receitas e Despesas",
+        "rotulo_fonte": "Dados Abertos ANS - DIOPS",  # Prefixo usado com cada trimestre consultado
         "ativo_por_padrao": True,
         "config": {
-            # Mapeia o rótulo do período para a respectiva URL do arquivo .zip
             "fontes_zip": [
                 {"periodo": "4T2025", "url": URL_CONTABEIS_2025},
                 {"periodo": "3T2026", "url": URL_CONTABEIS_2026},
             ],
-            # Estrutura flexível de contas (CD_CONTA_CONTABIL) cujo VL_SALDO_FINAL será somado.
-            # Para incluir novas contas no futuro, basta adicionar outro dicionário nesta lista.
             "rubricas": [
                 {"nome": "Contraprestacao", "contas": ["31", "321"], "eh_base_receita": True},
                 {"nome": "Despesa Assistencial", "contas": ["41"], "eh_sinistralidade": True},
@@ -281,10 +289,7 @@ CATALOGO_RELATORIO = [
                 {"nome": "Multas Administrativas", "contas": ["466"], "eh_multas": True, "casas_pct": 2},
                 {
                     "nome": "Despesas Judiciais",
-                    # Rótulo curto exibido na coluna 'Conta(s)' da tabela PDF
                     "rotulo_contas": "411.....7\n+ 4413.9.4",
-                    # Critério 1: 9 dígitos começando com 411 e terminando com 7 (^411\d{5}7$)
-                    # Critério 2: 8 dígitos começando com 4413, com 9 no 6º dígito e terminando com 4 (^4413\d9\d4$)
                     "padroes_regex": [r"^411\d{5}7$", r"^4413\d9\d4$"],
                     "eh_judiciais": True,
                     "casas_pct": 2,
@@ -293,7 +298,7 @@ CATALOGO_RELATORIO = [
         }
     },
 
-     # --- ITEM 10: PROCESSOS SANCIONADORES / MULTAS (BASE LOCAL CSV ZIP) ---
+    # --- ITEM 10: PROCESSOS SANCIONADORES / MULTAS (BASE LOCAL CSV ZIP) ---
     {
         "id": "base_local_multas_zip",
         "tipo": "zip_local_multas",
@@ -314,7 +319,7 @@ CATALOGO_RELATORIO = [
             ],
         },
     },
-
+]
     
     # ==========================================================================
     # MODELOS PRONTOS PARA EXPANSÃO FUTURA (DESCOMENTE E PREENCHA QUANDO QUISER)
@@ -937,12 +942,17 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
     else:
         page.screenshot(path=caminho_extra, full_page=True)
 
+    # Monta o par (texto_curto, url) para o rodapé clicável da página
+    url_pbi = item.get("config", {}).get("url", "")
+    rotulo_pbi = item.get("rotulo_fonte") or cap_cfg.get("titulo_pdf") or "Painel Power BI - ANS"
+
     return {
         "id": f"{item['id']}_{cap_cfg.get('id_sufixo', 'extra')}",
         "formato": "imagem",
         "titulo": cap_cfg.get("titulo_pdf", item["titulo_pdf"]),
         "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
         "conteudo": caminho_extra,
+        "fontes_links": [(rotulo_pbi, url_pbi)] if url_pbi else [],  # Link curto clicável
         "resumo_tela": capturar_texto_powerbi(page) if "capturar_texto_powerbi" in globals() else []
     }
 
@@ -996,6 +1006,10 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
     caminho_img = os.path.join(pasta_temp, f"{item['id']}.png")
     page.screenshot(path=caminho_img, full_page=True)
 
+    # Monta o par (texto_curto, url) para o rodapé clicável da página
+    url_pbi = cfg.get("url", "")
+    rotulo_pbi = item.get("rotulo_fonte") or item.get("titulo_pdf") or "Painel Power BI - ANS"
+
     resultados = [
         {
             "id": item["id"],
@@ -1003,10 +1017,11 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
             "titulo": item["titulo_pdf"],
             "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
             "conteudo": caminho_img,
+            "fontes_links": [(rotulo_pbi, url_pbi)] if url_pbi else [],  # Link curto clicável
             "resumo_tela": capturar_texto_powerbi(page) if "capturar_texto_powerbi" in globals() else []
         }
     ]
-
+    
     # 6. Executa capturas adicionais configuradas para esta página (ex: Print 2 da Pág. 6)
     for cap_extra in cfg.get("capturas_extras", []):
         res_extra = executar_captura_extra_pbi(page, cap_extra, item, termo_op, periodo_lido, pasta_temp)
@@ -1041,11 +1056,15 @@ def executar_motor_site(page, item, termo_op, pasta_temp, estado_nav):
     else:
         page.screenshot(path=caminho_img, full_page=True)
 
+    url_site = cfg.get("url", "")
+    rotulo_site = item.get("rotulo_fonte") or item.get("titulo_pdf") or "Portal Publico ANS"
+
     return {
         "formato": "imagem",
         "titulo": item["titulo_pdf"],
         "subtitulo": f"Referencia: {termo_op} | Fonte: Site Publico",
-        "conteudo": caminho_img
+        "conteudo": caminho_img,
+        "fontes_links": [(rotulo_site, url_site)] if url_site else [],  # Link curto clicável
     }
 
 # ------------------------------------------------------------------------------
@@ -1076,11 +1095,15 @@ def executar_motor_pdf_texto(item, termo_op):
 
     texto_final = "\n\n".join(blocos_texto) if blocos_texto else f"Nenhum registro encontrado para '{termo_op}' neste documento."
 
+    url_pdf = cfg.get("url", "")
+    rotulo_pdf = item.get("rotulo_fonte") or item.get("titulo_pdf") or "Documento PDF Publico - ANS"
+
     return {
         "formato": "texto",
         "titulo": item["titulo_pdf"],
         "subtitulo": f"Operadora: {termo_op} | Extraido de Documento PDF Publico",
-        "conteudo": texto_final
+        "conteudo": texto_final,
+        "fontes_links": [(rotulo_pdf, url_pdf)] if url_pdf else [],  # Link curto clicável
     }
 
 # ------------------------------------------------------------------------------
@@ -1111,6 +1134,9 @@ def executar_motor_tabela_dados(item, termo_op):
 
     df = df.head(cfg.get("max_linhas", 25)).fillna("-")
 
+    url_plan = cfg.get("url", "")
+    rotulo_plan = item.get("rotulo_fonte") or item.get("titulo_pdf") or "Planilha Dados Abertos - ANS"
+
     return {
         "formato": "tabela",
         "titulo": item["titulo_pdf"],
@@ -1118,7 +1144,8 @@ def executar_motor_tabela_dados(item, termo_op):
         "conteudo": {
             "colunas": list(df.columns),
             "linhas": df.astype(str).values.tolist()
-        }
+        },
+        "fontes_links": [(rotulo_plan, url_plan)] if url_plan else [],  # Link curto clicável
     }
 
 # ------------------------------------------------------------------------------
@@ -1153,6 +1180,9 @@ def executar_motor_pdf_tabela(item):
                 colunas = tabela_limpa[0]
                 linhas = tabela_limpa[1:]
 
+    url_pdf_tab = cfg.get("url", "")
+    rotulo_pdf_tab = item.get("rotulo_fonte") or item.get("titulo_pdf") or "Documento PDF Publico - ANS"
+
     return {
         "formato": "tabela",
         "titulo": item["titulo_pdf"],
@@ -1161,7 +1191,8 @@ def executar_motor_pdf_tabela(item):
             "texto_intro": texto_intro,
             "colunas": colunas,
             "linhas": linhas
-        }
+        },
+        "fontes_links": [(rotulo_pdf_tab, url_pdf_tab)] if url_pdf_tab else [],  # Link curto clicável
     }
 
 # ------------------------------------------------------------------------------
@@ -1463,10 +1494,19 @@ def executar_motor_csv_nip(item, termo_op, plano_datas, usar_padrao, pasta_temp)
     pct_inativa = calcular_pct_categoria(s_classif, {"INATIVA"})
     pct_nucleo = calcular_pct_categoria(s_classif, {"NUCLEO"})
 
+    # Monta a lista de links clicáveis apenas dos CSVs anuais efetivamente consultados
+    prefixo_nip = item.get("rotulo_fonte") or "Dados Abertos ANS - PDA NIP"
+    fontes_links_nip = [
+        (f"{prefixo_nip} ({ano})", urls_por_ano[ano])
+        for ano in anos_alvo
+        if urls_por_ano.get(ano)
+    ]
+
     return {
         "formato": "estatisticas_nip",
         "titulo": item.get("titulo_pdf", "PDA da NIP - Perfil Demografico, Contratacao e Classificacao"),
         "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_txt} | Demandas Unicas (NR_DEMANDA): {total_demandas:,}".replace(",", "."),
+        "fontes_links": fontes_links_nip,  # Lista dinâmica com os CSVs anuais consultados
         "conteudo": {
             "total_demandas": total_demandas,
             "tabela_idade": res_idade["tabela"], "grafico_idade": res_idade["grafico"], "lider_idade": res_idade["lider"],
@@ -1909,11 +1949,20 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
     jud_assist_op_p2_txt = linhas_indicadores[6][3]
     jud_assist_st_p2_txt = linhas_indicadores[6][4]
 
+    # Monta a lista de links clicáveis de todos os arquivos .zip DIOPS consultados
+    prefixo_diops = item.get("rotulo_fonte") or "Dados Abertos ANS - DIOPS"
+    fontes_links_diops = [
+        (f"{prefixo_diops} ({fonte['periodo']})", fonte["url"])
+        for fonte in fontes
+        if fonte.get("url")
+    ]
+    
     return {
         "id": item["id"],
         "formato": "contabil_diops",
         "titulo": item.get("titulo_pdf", "Demonstracoes Contabeis (DIOPS) - Receitas e Despesas"),
         "subtitulo": f"Operadora (REG_ANS): {termo_op} | Fontes: Dados Abertos ANS ({p1} e {p2})",
+        "fontes_links": fontes_links_diops,  # Lista dinâmica com os ZIPs trimestrais consultados
         "conteudo": {
             "tem_dados": algum_registro,
             "periodo_1": p1,
@@ -2336,7 +2385,6 @@ def limpar_texto_pdf(texto):
     """Converte caracteres para latin-1 evitando falhas de codificação na fonte Arial do FPDF."""
     return str(texto).encode("latin-1", "ignore").decode("latin-1")
 
-
 def desenhar_cabecalho_pagina(pdf, titulo, subtitulo):
     """Desenha o cabeçalho padrão no topo de cada nova página A4 Paisagem."""
     pdf.add_page()
@@ -2352,6 +2400,72 @@ def desenhar_cabecalho_pagina(pdf, titulo, subtitulo):
     pdf.line(10, 22, 287, 22)
     pdf.ln(3)
     pdf.set_text_color(0, 0, 0)
+
+def desenhar_rodape_fontes(pdf, fontes_links):
+    """
+    Desenha no rodapé da página A4 Paisagem (y = 200.5 mm) os textos curtos clicáveis
+    correspondentes às URLs consultadas (ex: 'Fonte: Painel NIP - ANS' ou múltiplos arquivos).
+    Desativa temporariamente o auto_page_break para evitar criação de página em branco.
+    """
+    # Filtra apenas pares válidos (texto_curto, url) com URL preenchida
+    itens_validos = [
+        (limpar_texto_pdf(rotulo).strip(), str(url).strip())
+        for rotulo, url in (fontes_links or [])
+        if str(url or "").strip()
+    ]
+    if not itens_validos:
+        return
+
+    # Salva o estado atual da quebra automática de página (no Bloco 7 é True com margem 15 mm)
+    auto_break_anterior = getattr(pdf, "auto_page_break", True)
+    margem_b_anterior = getattr(pdf, "b_margin", 15.0)
+
+    try:
+        # Desliga a quebra automática antes de escrever em y = 200.5 mm (A4 Paisagem = 210 mm)
+        pdf.set_auto_page_break(auto=False)
+
+        # Linha divisória discreta acima do rodapé
+        pdf.set_draw_color(205, 222, 228)
+        pdf.line(10, 199.0, 287, 199.0)
+
+        # Rótulo inicial ('Fonte:' no singular ou 'Fontes:' quando houver múltiplos arquivos)
+        pdf.set_xy(10, 200.5)
+        pdf.set_font("Arial", "B", 7.2)
+        pdf.set_text_color(75, 92, 100)
+        prefixo = "Fontes: " if len(itens_validos) > 1 else "Fonte: "
+        w_pref = pdf.get_string_width(prefixo) + 0.5
+        pdf.cell(w_pref, 4.2, prefixo, border=0, align="L")
+
+        # Desenha cada link clicável lado a lado separado por ' | '
+        for idx, (texto_link, url_destino) in enumerate(itens_validos):
+            if idx > 0:
+                pdf.set_font("Arial", "", 7.2)
+                pdf.set_text_color(120, 135, 142)
+                sep = "  |  "
+                pdf.cell(pdf.get_string_width(sep), 4.2, sep, border=0, align="L")
+
+            # Verifica o espaço horizontal restante até a margem direita (287 mm)
+            espaco_restante = 287.0 - pdf.get_x()
+            if espaco_restante < 18:
+                break
+
+            pdf.set_font("Arial", "U", 7.2)
+            pdf.set_text_color(15, 92, 117)  # Azul Petróleo (#0F5C75)
+
+            # Ajusta o texto caso ultrapasse o limite direito da página
+            txt_exibir = texto_link
+            while len(txt_exibir) > 6 and pdf.get_string_width(txt_exibir) > espaco_restante:
+                txt_exibir = txt_exibir[:-4] + "..."
+
+            w_link = min(pdf.get_string_width(txt_exibir) + 0.5, espaco_restante)
+            pdf.cell(w_link, 4.2, txt_exibir, border=0, align="L", link=url_destino)
+
+        # Restaura cor e fonte padrão
+        pdf.set_text_color(0, 0, 0)
+        pdf.set_font("Arial", "", 9)
+    finally:
+        # Restaura exatamente a configuração anterior de quebra de página do FPDF
+        pdf.set_auto_page_break(auto=auto_break_anterior, margin=margem_b_anterior)
 
 def desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, pagina_tag):
     """Cabeçalho institucional azul petróleo no padrão do painel ANS."""
@@ -2553,16 +2667,19 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
     subtitulo = resultado_bloco["subtitulo"]
     conteudo = resultado_bloco["conteudo"]
 
+    fontes_links = resultado_bloco.get("fontes_links", [])  # Lista de pares (texto_curto, url)
+    
     # --- 1. RENDERIZAÇÃO DE IMAGEM (POWER BI OU PRINT DE SITE) ---
     if formato == "imagem":
         desenhar_cabecalho_pagina(pdf, titulo, subtitulo)
         from PIL import Image
         with Image.open(conteudo) as im:
             w_px, h_px = im.size
-        escala = min(277.0 / w_px, 175.0 / h_px)
+        escala = min(277.0 / w_px, 172.0 / h_px)
         w_mm = w_px * escala
         x_centralizado = 10.0 + (277.0 - w_mm) / 2.0
         _ = pdf.image(conteudo, x=x_centralizado, y=24, w=w_mm)
+        desenhar_rodape_fontes(pdf, fontes_links)  # Link clicável no rodapé
 
     # --- 2. RENDERIZAÇÃO DE TEXTO EXTRAÍDO DE PDF PÚBLICO ---
     elif formato == "texto":
@@ -2571,6 +2688,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         pdf.set_font("Arial", "", 10)
         texto_limpo = limpar_texto_pdf(conteudo)
         pdf.multi_cell(w=277, h=5.5, txt=texto_limpo)
+        desenhar_rodape_fontes(pdf, fontes_links)  # Link clicável no rodapé
 
     # --- 3. RENDERIZAÇÃO DE TABELA (EXCEL, CSV OU TABELA DE PDF) ---
     elif formato == "tabela":
@@ -2590,6 +2708,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             pdf.set_xy(10, y_atual)
             pdf.set_font("Arial", "I", 10)
             pdf.cell(0, 8, "Nenhum dado encontrado para os filtros informados.", ln=True)
+            desenhar_rodape_fontes(pdf, fontes_links)  # Link clicável no rodapé
             return
 
         largura_total = 277.0
@@ -2611,7 +2730,8 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         desenhar_cabecalho_tabela()
 
         for idx_linha, linha in enumerate(linhas):
-            if pdf.get_y() > 190:
+            if pdf.get_y() > 186:
+                desenhar_rodape_fontes(pdf, fontes_links)  # Link clicável na página atual
                 desenhar_cabecalho_pagina(pdf, f"{titulo} (Continuacao)", subtitulo)
                 pdf.set_xy(10, 25)
                 desenhar_cabecalho_tabela()
@@ -2624,6 +2744,8 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
                 txt_val = limpar_texto_pdf(valor)[:35]
                 pdf.cell(largura_col, altura_linha, txt_val, border=1, align="C", fill=preencher)
             pdf.ln()
+
+        desenhar_rodape_fontes(pdf, fontes_links)  # Link clicável na última página da tabela
 
     # --- 4. RENDERIZAÇÃO DE ESTATÍSTICAS NIP (2 PÁGINAS BOLETIM VERDE ANS) ---
     elif formato == "estatisticas_nip":
@@ -2648,20 +2770,22 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             pdf.set_font("Arial", "I", 10)
             pdf.set_text_color(80, 90, 85)
             pdf.cell(277, 10, "Nenhuma demanda NIP encontrada na base de Dados Abertos para o filtro selecionado.")
+            desenhar_rodape_fontes(pdf, fontes_links)  # Link clicável no rodapé
             return
 
         desenhar_par_tabela_grafico_ans(
-            pdf, y_inicio=42.5, altura_bloco=76.0,
+            pdf, y_inicio=42.5, altura_bloco=75.0,
             titulo_sec="1. Distribuicao por Faixa Etaria (0-17 a 80+)",
             tabela_dict=conteudo.get("tabela_idade", {}),
             caminho_grafico=conteudo.get("grafico_idade"),
         )
         desenhar_par_tabela_grafico_ans(
-            pdf, y_inicio=122.0, altura_bloco=76.0,
+            pdf, y_inicio=122.0, altura_bloco=75.0,
             titulo_sec="2. Distribuicao por Sexo do Beneficiario",
             tabela_dict=conteudo.get("tabela_sexo", {}),
             caminho_grafico=conteudo.get("grafico_sexo"),
         )
+        desenhar_rodape_fontes(pdf, fontes_links)  # Link clicável na Página 1 PDA NIP
 
         # PÁGINA 2: CONTRATAÇÃO E CLASSIFICAÇÃO REGULATÓRIA
         desenhar_cabecalho_boletim_ans(pdf, titulo, subtitulo, "PDA NIP | Pagina 2 de 2 (Contratação e Classificação)")
@@ -2677,17 +2801,18 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         )
 
         desenhar_par_tabela_grafico_ans(
-            pdf, y_inicio=42.5, altura_bloco=76.0,
+            pdf, y_inicio=42.5, altura_bloco=75.0,
             titulo_sec="3. Distribuicao por Tipo de Plano Contratado",
             tabela_dict=conteudo.get("tabela_plano", {}),
             caminho_grafico=conteudo.get("grafico_plano"),
         )
         desenhar_par_tabela_grafico_ans(
-            pdf, y_inicio=122.0, altura_bloco=76.0,
+            pdf, y_inicio=122.0, altura_bloco=75.0,
             titulo_sec="4. Distribuicao por Classificacao NIP",
             tabela_dict=conteudo.get("tabela_classif", {}),
             caminho_grafico=conteudo.get("grafico_classif"),
         )
+        desenhar_rodape_fontes(pdf, fontes_links)  # Link clicável na Página 2 PDA NIP
 
     # --- 5. RENDERIZAÇÃO DE DEMONSTRAÇÕES CONTÁBEIS DIOPS (2 PÁGINAS BOLETIM AZUL PETRÓLEO) ---
     elif formato == "contabil_diops":
@@ -2710,6 +2835,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             pdf.set_font("Arial", "I", 10)
             pdf.set_text_color(75, 92, 100)
             pdf.cell(277, 10, "Nenhum registro contabil encontrado para o REG_ANS informado nos arquivos DIOPS.")
+            desenhar_rodape_fontes(pdf, fontes_links)  # Link clicável no rodapé
             return
 
         # Faixa de título da seção principal (Página 1)
@@ -2792,6 +2918,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
 
         # Gráfico de valores absolutos à direita (x = 168 mm até 287 mm -> 119 mm)
         caminho_graf = conteudo.get("grafico")
+        desenhar_rodape_fontes(pdf, fontes_links)  # Link clicável na Página 1 DIOPS
         if caminho_graf and os.path.exists(caminho_graf):
             from PIL import Image
             with Image.open(caminho_graf) as im:
@@ -2878,6 +3005,8 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
 
         # Gráfico comparativo de indicadores à direita (x = 158 mm até 287 mm -> 129 mm)
         caminho_graf_ind = conteudo.get("grafico_indicadores")
+        desenhar_rodape_fontes(pdf, fontes_links)  # Link clicável na Página 2 DIOPS
+        
         if caminho_graf_ind and os.path.exists(caminho_graf_ind):
             from PIL import Image
             with Image.open(caminho_graf_ind) as im:
