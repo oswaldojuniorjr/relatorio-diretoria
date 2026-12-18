@@ -851,19 +851,32 @@ def capturar_dados_executivo_powerbi(page, id_bloco):
     if nome_op.lower() in ("todos", "all", "seleções múltiplas", "selecoes multiplas"):
         nome_op = ""
 
-    # Extrai pares (valor, rotulo) dos cartões capturados
+
+    # Extrai pares (valor, rotulo) dos cartões capturados, ignorando status ('Ativa', 'Situação da OPS', '-')
+    status_ignorar = {
+        "ativa", "inativa", "situacao da ops", "situação da ops",
+        "situacao da operadora", "situação da operadora", "-", "--"
+    }
     cartoes_limpos = []
     vistos_card = set()
+
     for c in bruto.get("cartoesBrutos", []):
         txts = [re.sub(r"\s+", " ", t).strip() for t in c.get("textos", []) if t.strip()]
         if not txts:
             continue
-        # Se o Power BI devolveu aria-label completo (ex: "22.796 Total de Demandas NIP")
+
+        # Ignora blocos que contêm apenas status cadastral sem números ('Ativa' / 'Situação da OPS')
+        tem_digito_bloco = any(any(ch.isdigit() for ch in t) for t in txts)
+        if not tem_digito_bloco and any(t.lower().strip() in status_ignorar for t in txts):
+            continue
+
         for t in txts:
-            if t in vistos_card or len(t) > 110:
+            t_low = t.lower().strip()
+            if t in vistos_card or len(t) > 110 or t_low in status_ignorar:
                 continue
             vistos_card.add(t)
-            # Separa valor principal do rótulo descritivo
+
+            # Separa valor principal do rótulo descritivo (ex: "23.373 Qtd Total" -> ("23.373", "Qtd Total"))
             m_val = re.match(r"^([+-]?\d[\d\.,]*%?)\s+(.+)$", t)
             if m_val:
                 cartoes_limpos.append((m_val.group(1).strip(), m_val.group(2).strip()))
@@ -872,6 +885,7 @@ def capturar_dados_executivo_powerbi(page, id_bloco):
                 cartoes_limpos.append((txts[0], rot))
             else:
                 cartoes_limpos.append((t, ""))
+    
 
     # Extrai os Top 3 subtemas (ignorando grupos principais e linha TOTAL)
     grupos_ignorar = {"cobertura", "contratos e regulamentos", "mensalidades e reajustes", "total", "tema/subtema"}
@@ -3444,23 +3458,31 @@ def _normalizar_chave_exec(texto):
     s = unicodedata.normalize("NFKD", str(texto or "")).encode("ASCII", "ignore").decode("ASCII")
     return re.sub(r"\s+", " ", s).lower().strip()
 
-def _buscar_cartao_por_rotulo(cartoes, palavras_chave, indice_fallback=None, excluir=None):
+def _buscar_cartao_por_rotulo(cartoes, palavras_chave, indice_fallback=None, excluir=None, apenas_numerico=True):
     """
     Procura o valor de um cartão pelo rótulo capturado no DOM do Power BI.
-    Usa o índice posicional como fallback seguro caso o rótulo venha abreviado.
+    Quando apenas_numerico=True, ignora textos sem dígitos (ex: 'Ativa') e usa
+    o índice posicional entre os cartões numéricos como fallback seguro.
     """
     excluir = excluir or []
-    for val, rot in cartoes:
+    candidatos = [
+        (str(val).strip(), str(rot).strip())
+        for val, rot in cartoes
+        if not apenas_numerico or any(ch.isdigit() for ch in str(val))
+    ]
+
+    for val, rot in candidatos:
         rot_norm = _normalizar_chave_exec(rot)
         val_norm = _normalizar_chave_exec(val)
         if any(ex in rot_norm or ex in val_norm for ex in excluir):
             continue
         if all(pk in rot_norm for pk in palavras_chave):
-            return str(val).strip()
+            return val
 
-    if indice_fallback is not None and 0 <= indice_fallback < len(cartoes):
-        return str(cartoes[indice_fallback][0]).strip()
+    if indice_fallback is not None and 0 <= indice_fallback < len(candidatos):
+        return candidatos[indice_fallback][0]
     return "N/D"
+
 
 def _extrair_dicionario_pagina(id_pagina, bloco):
     """
@@ -3484,16 +3506,17 @@ def _extrair_dicionario_pagina(id_pagina, bloco):
 
     # --- PÁGINA 2: PAINEL 1 - PÁG. 4 (HISTÓRICO QUANTITATIVO) ---
     if id_pagina == "p1_pag4":
-        # Os 2 primeiros cartões pertencem à operadora escolhida
+        # Filtra apenas cartões numéricos para ignorar 'Ativa' / 'Situação da OPS'
+        nums_p4 = [val for val, _ in cartoes if any(ch.isdigit() for ch in str(val))]
         return {
-            "qtd_total_op": cartoes[0][0] if len(cartoes) > 0 else "N/D",
-            "media_mensal_op": cartoes[1][0] if len(cartoes) > 1 else "N/D",
+            "qtd_total_op": nums_p4[0] if len(nums_p4) > 0 else "N/D",
+            "media_mensal_op": nums_p4[1] if len(nums_p4) > 1 else "N/D",
         }
 
     # --- PÁGINA 3: PAINEL 1 - PÁG. 6 (VISÃO POR OPERADORA - GERAL) ---
     if id_pagina == "p1_pag6":
-        med_benef = _buscar_cartao_por_rotulo(cartoes, ["beneficiario"], indice_fallback=2)
-        porte = _buscar_cartao_por_rotulo(cartoes, ["porte"], indice_fallback=4)
+        med_benef = _buscar_cartao_por_rotulo(cartoes, ["beneficiario"], indice_fallback=2, apenas_numerico=True)
+        porte = _buscar_cartao_por_rotulo(cartoes, ["porte"], indice_fallback=None, apenas_numerico=False)
         if porte == "N/D":
             for val, _ in cartoes:
                 if _normalizar_chave_exec(val) in ("grande", "medio", "pequeno"):
@@ -3534,7 +3557,7 @@ def _extrair_dicionario_pagina(id_pagina, bloco):
     # --- PÁGINA 10: PAINEL 4 (TIR) ---
     if id_pagina == "p4_pag7_tir":
         tir_val = _buscar_cartao_por_rotulo(
-            cartoes, ["tir"], indice_fallback=0, excluir=["numerador", "denominador"]
+            cartoes, ["tir"], indice_fallback=0, excluir=["numerador", "denominador"], apenas_numerico=True
         )
         return {"tir_valor": tir_val}
 
@@ -3653,11 +3676,11 @@ def extrair_itens_executivo(resultados_finais, termo_op):
 
     return operadora_completa, itens_exec
 
-
 def desenhar_cartao_executivo(pdf, item_exec, y_top, altura_card):
     """
-    Desenha um cartão horizontal de síntese ocupando ~25% da área útil da folha (4 por página),
-    com cabeçalho Azul Gelo, filete Azul Petróleo à esquerda e grade organizada de indicadores.
+    Desenha um cartão horizontal compacto (~20% da área útil da folha, 5 por página),
+    com cabeçalho Azul Gelo, filete Azul Petróleo à esquerda e grade adaptativa
+    (1 coluna larga quando os valores são longos como nos Subtemas, ou 2 colunas).
     """
     x_ini = 12.0
     largura = 186.0
@@ -3668,7 +3691,7 @@ def desenhar_cartao_executivo(pdf, item_exec, y_top, altura_card):
     pdf.rect(x_ini, y_top, largura, altura_card, "DF")
 
     # Faixa superior do título do cartão
-    h_faixa = 7.2
+    h_faixa = 6.4
     pdf.set_fill_color(*COR_EXEC_SUAVE)
     pdf.rect(x_ini, y_top, largura, h_faixa, "F")
 
@@ -3677,25 +3700,27 @@ def desenhar_cartao_executivo(pdf, item_exec, y_top, altura_card):
     pdf.rect(x_ini, y_top, 2.2, altura_card, "F")
 
     # Título do bloco à esquerda e referência da página do Relatório Completo à direita
-    pdf.set_xy(x_ini + 4.5, y_top + 1.2)
-    pdf.set_font("Arial", "B", 9.0)
+    pdf.set_xy(x_ini + 4.5, y_top + 1.0)
+    pdf.set_font("Arial", "B", 8.6)
     pdf.set_text_color(*COR_EXEC_PRIMARIA)
-    pdf.cell(145, 4.8, limpar_texto_pdf(item_exec["titulo"]))
+    pdf.cell(145, 4.4, limpar_texto_pdf(item_exec["titulo"]))
 
-    pdf.set_xy(x_ini + 150, y_top + 1.2)
-    pdf.set_font("Arial", "B", 7.6)
+    pdf.set_xy(x_ini + 150, y_top + 1.0)
+    pdf.set_font("Arial", "B", 7.4)
     pdf.set_text_color(*COR_EXEC_SECUNDARIA)
-    pdf.cell(33, 4.8, limpar_texto_pdf(f"Ref.: {item_exec['pagina_ref']}"), align="R")
+    pdf.cell(33, 4.4, limpar_texto_pdf(f"Ref.: {item_exec['pagina_ref']}"), align="R")
 
-    # Renderiza os indicadores em grade de 2 colunas (ou 1 coluna quando houver <= 2 itens)
     pares = item_exec.get("pares", [])
     n_pares = len(pares)
-    cols = 1 if n_pares <= 2 else 2
+
+    # Se houver textos longos (ex: Top 3 Subtemas) ou <= 2 itens, usa 1 coluna larga (178 mm)
+    tem_texto_longo = any(len(str(v)) > 34 for _, v in pares)
+    cols = 1 if (n_pares <= 2 or tem_texto_longo) else 2
     linhas_grid = max(1, (n_pares + cols - 1) // cols)
 
-    y_corpo = y_top + h_faixa + 2.2
-    altura_disponivel = altura_card - h_faixa - 3.5
-    h_slot = min(21.0, altura_disponivel / linhas_grid)
+    y_corpo = y_top + h_faixa + 1.8
+    altura_disponivel = altura_card - h_faixa - 2.6
+    h_slot = altura_disponivel / linhas_grid
     w_col = (largura - 8.0) / cols
 
     for idx_p, (rotulo, valor) in enumerate(pares):
@@ -3704,24 +3729,37 @@ def desenhar_cartao_executivo(pdf, item_exec, y_top, altura_card):
         x_cel = x_ini + 4.5 + (c_idx * w_col)
         y_cel = y_corpo + (r_idx * h_slot)
 
-        # Rótulo discreto acima
-        pdf.set_xy(x_cel, y_cel)
-        pdf.set_font("Arial", "", 7.5)
-        pdf.set_text_color(*COR_EXEC_TEXTO_SUAVE)
-        pdf.cell(w_col - 2.0, 3.8, limpar_texto_pdf(rotulo))
+        # Quando está em 1 coluna com 3 itens (Subtemas), exibe 'Rótulo: Valor' na mesma linha para caber inteiro
+        if cols == 1 and linhas_grid >= 3:
+            pdf.set_xy(x_cel, y_cel + 1.2)
+            pdf.set_font("Arial", "B", 8.0)
+            pdf.set_text_color(*COR_EXEC_TEXTO_SUAVE)
+            prefixo = f"{limpar_texto_pdf(rotulo)}: "
+            w_pref = pdf.get_string_width(prefixo) + 0.5
+            pdf.cell(w_pref, 4.5, prefixo)
 
-        # Valor principal em destaque Azul Petróleo Escuro abaixo
-        val_txt = limpar_texto_pdf(str(valor))
-        tam_v = 8.4 if len(val_txt) > 36 else 9.5
-        pdf.set_xy(x_cel, y_cel + 3.9)
-        pdf.set_font("Arial", "B", tam_v)
-        pdf.set_text_color(*COR_EXEC_TEXTO_ESC)
-        pdf.cell(w_col - 2.0, 4.8, val_txt[:54])
+            pdf.set_font("Arial", "B", 8.2)
+            pdf.set_text_color(*COR_EXEC_TEXTO_ESC)
+            pdf.cell(w_col - w_pref - 2.0, 4.5, limpar_texto_pdf(str(valor))[:95])
+        else:
+            # Layout padrão em 2 linhas dentro da célula (Rótulo acima, Valor abaixo)
+            pdf.set_xy(x_cel, y_cel)
+            pdf.set_font("Arial", "", 7.3)
+            pdf.set_text_color(*COR_EXEC_TEXTO_SUAVE)
+            pdf.cell(w_col - 2.0, 3.6, limpar_texto_pdf(rotulo))
+
+            val_txt = limpar_texto_pdf(str(valor))
+            tam_v = 8.2 if len(val_txt) > 36 else 9.2
+            pdf.set_xy(x_cel, y_cel + 3.7)
+            pdf.set_font("Arial", "B", tam_v)
+            pdf.set_text_color(*COR_EXEC_TEXTO_ESC)
+            pdf.cell(w_col - 2.0, 4.6, val_txt[:85])
+
 
 def gerar_pdf_executivo_diretoria(resultados_finais, termo_op, periodo_str):
     """
-    Gera o Relatório Executivo A4 Retrato em Azul Petróleo com exatamente 4 cartões
-    por página (25% da altura útil cada) e caixa final de escopo.
+    Gera o Relatório Executivo A4 Retrato em Azul Petróleo com 5 cartões por página
+    (20% da altura útil cada), sem caixa de escopo final.
     """
     operadora_completa, itens_exec = extrair_itens_executivo(resultados_finais, termo_op)
     pdf_exec = PDFExecutivoDiretoria(operadora_txt=operadora_completa, periodo_txt=periodo_str)
@@ -3729,10 +3767,10 @@ def gerar_pdf_executivo_diretoria(resultados_finais, termo_op, periodo_str):
     pdf_exec.add_page()
 
     # Área útil vertical da página A4 Retrato: de y = 38 mm até y = 278 mm (240 mm)
-    # 4 cartões de 55 mm + espaçamento de 4 mm = 232 mm (25% por cartão, exatamente 4 por folha)
-    cartoes_por_pagina = 4
-    altura_card = 55.0
-    gap_card = 4.0
+    # 5 cartões de 44 mm + espaçamento de 3.2 mm = 232.8 mm (20% por cartão, exatamente 5 por folha)
+    cartoes_por_pagina = 5
+    altura_card = 44.0
+    gap_card = 3.2
 
     for idx, item_exec in enumerate(itens_exec):
         pos_na_pagina = idx % cartoes_por_pagina
@@ -3742,40 +3780,9 @@ def gerar_pdf_executivo_diretoria(resultados_finais, termo_op, periodo_str):
         y_atual = 38.0 + pos_na_pagina * (altura_card + gap_card)
         desenhar_cartao_executivo(pdf_exec, item_exec, y_atual, altura_card)
 
-    # Caixa discreta de encerramento (escopo da emissão)
-    if not itens_exec:
-        y_fim = 40.0
-    elif len(itens_exec) % cartoes_por_pagina == 0:
-        pdf_exec.add_page()
-        y_fim = 38.0
-    else:
-        y_fim = 38.0 + (len(itens_exec) % cartoes_por_pagina) * (altura_card + gap_card) + 1.0
-
-    if y_fim + 18.0 > 280.0:
-        pdf_exec.add_page()
-        y_fim = 38.0
-
-    pdf_exec.set_fill_color(*COR_EXEC_SUAVE)
-    pdf_exec.rect(12.0, y_fim, 186.0, 15.0, "F")
-    pdf_exec.set_fill_color(*COR_EXEC_PRIMARIA)
-    pdf_exec.rect(12.0, y_fim, 2.2, 15.0, "F")
-
-    pdf_exec.set_xy(16.5, y_fim + 2.0)
-    pdf_exec.set_font("Arial", "B", 8.5)
-    pdf_exec.set_text_color(*COR_EXEC_PRIMARIA)
-    pdf_exec.cell(178, 4.5, "Escopo da Sintese Executiva", ln=True)
-
-    pdf_exec.set_xy(16.5, y_fim + 6.8)
-    pdf_exec.set_font("Arial", "", 7.8)
-    pdf_exec.set_text_color(*COR_EXEC_TEXTO_ESC)
-    texto_escopo = (
-        f"Sintese automatica de {len(itens_exec)} secao(oes) prioritaria(s) extraidas do Relatorio Consolidado ANS "
-        f"para {operadora_completa[:55]} ({periodo_str})."
-    )
-    pdf_exec.cell(178, 4.5, limpar_texto_pdf(texto_escopo))
-
     saida_exec = pdf_exec.output()
     return bytes(saida_exec) if isinstance(saida_exec, (bytes, bytearray)) else saida_exec.encode("latin-1")
+
 
 
 # ==============================================================================
