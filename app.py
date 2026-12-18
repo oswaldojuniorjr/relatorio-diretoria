@@ -785,6 +785,117 @@ def capturar_texto_powerbi(page, limite_itens=16):
             break
     return limpos
 
+def capturar_dados_executivo_powerbi(page, id_bloco):
+    """
+    Extrai do DOM HTML/SVG do Power BI os dados estruturados para o Relatório Executivo
+    (sem OCR, sem bibliotecas extras e sem impactar o PDF completo):
+    - nome_operadora: texto selecionado no slicer de Operadora.
+    - cartoes: lista ordenada [(valor, rotulo), ...] da esquerda para a direita.
+    - top_subtemas: Top 3 subtemas [(nome, qtd, pct), ...] da matriz expandida (Pág. 4).
+    """
+    try:
+        bruto = page.evaluate("""() => {
+            // 1. Tenta ler o nome completo da operadora no slicer
+            let nomeOp = '';
+            for (const sc of document.querySelectorAll('div.slicer-container')) {
+                const txt = (sc.innerText || '').trim();
+                if (/operadora/i.test(txt)) {
+                    const rest = sc.querySelector('div.slicer-restatement');
+                    if (rest && rest.innerText) {
+                        nomeOp = rest.innerText.trim();
+                        break;
+                    }
+                }
+            }
+
+            // 2. Captura todos os cartões visuais ordenados por posição (topo -> esquerda)
+            const cartoesBrutos = [];
+            const cardEls = document.querySelectorAll('svg.card, div.cardItemContainer, visual-modern[data-visual-type="card"], visual-modern[data-visual-type="multiRowCard"]');
+            for (const el of cardEls) {
+                const rect = el.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) continue;
+
+                // Tenta separar pares (valor, rotulo) dentro de multiRowCard ou card simples
+                const textos = [];
+                for (const node of el.querySelectorAll('text.value, text.label, div.cardTitle, div.caption, tspan, [aria-label]')) {
+                    const aria = (node.getAttribute('aria-label') || '').trim();
+                    const t = (aria || node.textContent || '').replace(/\\s+/g, ' ').trim();
+                    if (t && !textos.includes(t)) textos.push(t);
+                }
+                const fallback = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+                cartoesBrutos.push({
+                    x: Math.round(rect.left),
+                    y: Math.round(rect.top),
+                    textos: textos.length ? textos : (fallback ? [fallback] : [])
+                });
+            }
+            // Ordena por faixa vertical (tolerância de 35px) e depois da esquerda para a direita
+            cartoesBrutos.sort((a, b) => (Math.abs(a.y - b.y) > 35 ? a.y - b.y : a.x - b.x));
+
+            // 3. Captura células de tabela/matriz (ex: Tema/Subtema na Pág. 4)
+            const linhasTabela = [];
+            for (const row of document.querySelectorAll('div[role="row"], div.pivotTableRow')) {
+                const cels = Array.from(row.querySelectorAll('[role="gridcell"], [role="rowheader"], div.pivotTableCellWrap'))
+                    .map(c => (c.innerText || c.textContent || '').replace(/\\s+/g, ' ').trim())
+                    .filter(Boolean);
+                if (cels.length >= 2) linhasTabela.push(cels);
+            }
+
+            return { nomeOp, cartoesBrutos, linhasTabela };
+        }""")
+    except Exception:
+        return {"nome_operadora": "", "cartoes": [], "top_subtemas": []}
+
+    # --- Pós-processamento limpo em Python ---
+    nome_op = re.sub(r"\s+", " ", str(bruto.get("nomeOp", ""))).strip()
+    if nome_op.lower() in ("todos", "all", "seleções múltiplas", "selecoes multiplas"):
+        nome_op = ""
+
+    # Extrai pares (valor, rotulo) dos cartões capturados
+    cartoes_limpos = []
+    vistos_card = set()
+    for c in bruto.get("cartoesBrutos", []):
+        txts = [re.sub(r"\s+", " ", t).strip() for t in c.get("textos", []) if t.strip()]
+        if not txts:
+            continue
+        # Se o Power BI devolveu aria-label completo (ex: "22.796 Total de Demandas NIP")
+        for t in txts:
+            if t in vistos_card or len(t) > 110:
+                continue
+            vistos_card.add(t)
+            # Separa valor principal do rótulo descritivo
+            m_val = re.match(r"^([+-]?\d[\d\.,]*%?)\s+(.+)$", t)
+            if m_val:
+                cartoes_limpos.append((m_val.group(1).strip(), m_val.group(2).strip()))
+            elif len(txts) >= 2 and re.match(r"^[+-]?\d[\d\.,]*%?$", txts[0]):
+                rot = next((r for r in txts[1:] if not re.match(r"^[+-]?\d[\d\.,]*%?$", r)), "")
+                cartoes_limpos.append((txts[0], rot))
+            else:
+                cartoes_limpos.append((t, ""))
+
+    # Extrai os Top 3 subtemas (ignorando grupos principais e linha TOTAL)
+    grupos_ignorar = {"cobertura", "contratos e regulamentos", "mensalidades e reajustes", "total", "tema/subtema"}
+    top_subtemas = []
+    vistos_sub = set()
+    for row in bruto.get("linhasTabela", []):
+        nome_item = re.sub(r"^[+-]\s*", "", str(row[0])).strip()
+        chave_sub = nome_item.lower()
+        if not nome_item or chave_sub in grupos_ignorar or chave_sub in vistos_sub:
+            continue
+        # Procura colunas numéricas (Qtd e %)
+        nums = [cel for cel in row[1:] if any(ch.isdigit() for ch in cel)]
+        if len(nums) >= 2:
+            vistos_sub.add(chave_sub)
+            top_subtemas.append((nome_item, nums[0], nums[1]))
+        if len(top_subtemas) >= 3:
+            break
+
+    return {
+        "nome_operadora": nome_op,
+        "cartoes": cartoes_limpos,
+        "top_subtemas": top_subtemas,
+    }
+
 def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, pasta_temp):
     """Executa interações pós-filtro e tira um print adicional (ex: Modo de Foco ou Cobertura IGR)."""
     acao = cap_cfg.get("acao")
@@ -946,14 +1057,17 @@ def executar_captura_extra_pbi(page, cap_cfg, item, termo_op, periodo_lido, past
     url_pbi = item.get("config", {}).get("url", "")
     rotulo_pbi = item.get("rotulo_fonte") or cap_cfg.get("titulo_pdf") or "Painel Power BI - ANS"
 
+    id_extra = f"{item['id']}_{cap_cfg.get('id_sufixo', 'extra')}"
+
     return {
-        "id": f"{item['id']}_{cap_cfg.get('id_sufixo', 'extra')}",
+        "id": id_extra,
         "formato": "imagem",
         "titulo": cap_cfg.get("titulo_pdf", item["titulo_pdf"]),
         "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
         "conteudo": caminho_extra,
         "fontes_links": [(rotulo_pbi, url_pbi)] if url_pbi else [],  # Link curto clicável
-        "resumo_tela": capturar_texto_powerbi(page) if "capturar_texto_powerbi" in globals() else []
+        "resumo_tela": capturar_texto_powerbi(page) if "capturar_texto_powerbi" in globals() else [],
+        "dados_exec": capturar_dados_executivo_powerbi(page, id_extra),  # Dados estruturados p/ Executivo
     }
 
 def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta_temp, estado_nav):
@@ -1018,7 +1132,8 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
             "subtitulo": f"Operadora: {termo_op} | Periodo: {periodo_lido}",
             "conteudo": caminho_img,
             "fontes_links": [(rotulo_pbi, url_pbi)] if url_pbi else [],  # Link curto clicável
-            "resumo_tela": capturar_texto_powerbi(page) if "capturar_texto_powerbi" in globals() else []
+            "resumo_tela": capturar_texto_powerbi(page) if "capturar_texto_powerbi" in globals() else [],
+             "dados_exec": capturar_dados_executivo_powerbi(page, item["id"]),  # Dados estruturados p/ Executivo
         }
     ]
     
@@ -3127,18 +3242,158 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
         desenhar_rodape_fontes(pdf, fontes_links)  # Rodapé 'Fonte: Dados Internos' na Página 1
 
 # ==============================================================================
-# BLOCO 8: RELATÓRIO EXECUTIVO EM TABELA VERDE ANS (1 LINHA POR PÁGINA/BLOCO)
+# BLOCO 8: RELATÓRIO EXECUTIVO PADRONIZADO PARA DIRETORIA (A4 RETRATO)
 # ==============================================================================
+# Paleta de cores isolada no topo para facilitar trocas futuras de identidade visual
+COR_EXEC_PRIMARIA = (15, 92, 117)      # Azul Petróleo Escuro (#0F5C75)
+COR_EXEC_SECUNDARIA = (59, 139, 165)   # Azul Petróleo Médio (#3B8BA5)
+COR_EXEC_SUAVE = (235, 244, 247)       # Azul Gelo Suave (#EBF4F7)
+COR_EXEC_FUNDO_CARD = (244, 249, 251)  # Azul Neve (#F4F9FB)
+COR_EXEC_BORDA = (184, 212, 222)       # Borda Azul Acinzentado (#B8D4DE)
+COR_EXEC_TEXTO_ESC = (22, 54, 66)      # Texto Principal Escuro (#163642)
+COR_EXEC_TEXTO_SUAVE = (75, 92, 100)   # Texto Secundário / Rodapé
 
-VERDE_ANS_ESCURO = (0, 107, 56)
-VERDE_ANS_MEDIO = (26, 128, 77)
-VERDE_ANS_SUAVE = (238, 246, 241)
-VERDE_ANS_ZEBRA = (246, 250, 247)
-VERDE_ANS_BORDA = (196, 219, 206)
-
+# ------------------------------------------------------------------------------
+# MAPA DECLARATIVO DO RELATÓRIO EXECUTIVO (EXTENSÍVEL)
+# ------------------------------------------------------------------------------
+# Cada chave corresponde a uma página real do Relatório Completo:
+# - "incluir": True/False -> liga ou desliga a página no Executivo sem mexer no Completo.
+# - "titulo_exec": título exibido no cabeçalho do cartão (25% da altura útil da folha).
+# - "campos": lista de tuplas (Rótulo no PDF, chave_no_dicionario_extraido).
+#   Para acrescentar novas informações no futuro, basta adicionar outra tupla nesta lista.
+MAPA_EXECUTIVO = {
+    # Página 1: Painel 1 - Pág. 3 (Visão por UF)
+    "p1_pag3": {
+        "incluir": True,
+        "titulo_exec": "Demandas NIP - Visao por UF",
+        "campos": [
+            ("Total Demandas NIP (Medico-Hospitalar)", "demandas_med"),
+            ("Media Beneficiarios (Medico-Hospitalar)", "benef_med"),
+            ("Total Demandas NIP (Exclusiv. Odontologico)", "demandas_odo"),
+            ("Media Beneficiarios (Exclusiv. Odontologico)", "benef_odo"),
+        ],
+    },
+    # Página 2: Painel 1 - Pág. 4 (Histórico Quantitativo)
+    "p1_pag4": {
+        "incluir": True,
+        "titulo_exec": "Historico - Quantitativo de Demandas NIP",
+        "campos": [
+            ("Quantidade Total (Operadora)", "qtd_total_op"),
+            ("Media Mensal (Operadora)", "media_mensal_op"),
+        ],
+    },
+    # Página 3: Painel 1 - Pág. 6 (Visão por Operadora - Geral)
+    "p1_pag6": {
+        "incluir": True,
+        "titulo_exec": "Visao por Operadora - Perfil Geral",
+        "campos": [
+            ("Media de Beneficiarios", "media_benef_op"),
+            ("Porte da Operadora", "porte_op"),
+        ],
+    },
+    # Página 4: Painel 1 - Pág. 6 (Matriz Tema/Subtema)
+    "p1_pag6_tema_subtema": {
+        "incluir": True,
+        "titulo_exec": "Demandas NIP - Top 3 Subtemas",
+        "campos": [
+            ("1o Subtema", "top_sub_1"),
+            ("2o Subtema", "top_sub_2"),
+            ("3o Subtema", "top_sub_3"),
+        ],
+    },
+    # Página 5: Painel 2 - Pág. 23 (Margem de Lucro Líquido - Oculto conforme curadoria)
+    "p2_pag23": {
+        "incluir": False,
+        "titulo_exec": "Indicadores de Resultado - Margem de Lucro Liquido",
+        "campos": [],
+    },
+    # Página 6: PDA NIP - Página 1 (Perfil Demográfico)
+    "csv_nip_estatisticas_p1": {
+        "incluir": True,
+        "titulo_exec": "Estatisticas PDA NIP - Perfil Demografico",
+        "campos": [
+            ("Faixa Etaria Predominante", "faixa_etaria_lider"),
+            ("Sexo Feminino (%)", "sexo_feminino_pct"),
+            ("Sexo Masculino (%)", "sexo_masculino_pct"),
+        ],
+    },
+    # Página 7: PDA NIP - Página 2 (Contratação e Classificação)
+    "csv_nip_estatisticas_p2": {
+        "incluir": True,
+        "titulo_exec": "Estatisticas PDA NIP - Contratacao e Classificacao",
+        "campos": [
+            ("Tipo de Plano Lider", "plano_lider"),
+            ("Classificacao Inativa (%)", "inativa_pct"),
+            ("Classificacao Nucleo (%)", "nucleo_pct"),
+        ],
+    },
+    # Página 8: Painel 3 (IGR) - Médico-Hospitalar
+    "p3_pag7": {
+        "incluir": True,
+        "titulo_exec": "IGR - Segmento Medico-Hospitalar",
+        "campos": [
+            ("IGR Medico-Hospitalar", "igr_valor"),
+        ],
+    },
+    # Página 9: Painel 3 (IGR) - Exclusivamente Odontológico
+    "p3_pag7_odontologico": {
+        "incluir": True,
+        "titulo_exec": "IGR - Segmento Exclusivamente Odontologico",
+        "campos": [
+            ("IGR Exclusivamente Odontologico", "igr_valor"),
+        ],
+    },
+    # Página 10: Painel 4 (TIR) - Visão por Operadora
+    "p4_pag7_tir": {
+        "incluir": True,
+        "titulo_exec": "TIR - Taxa de Intermediacao Resolvida",
+        "campos": [
+            ("TIR (Taxa de Intermediacao Resolvida)", "tir_valor"),
+        ],
+    },
+    # Página 11: DIOPS Contábil - Página 1 (Valores em R$ do último período)
+    "diops_contabil_zip_p1": {
+        "incluir": True,
+        "titulo_exec": "Demonstracoes Contabeis (DIOPS) - Valores em R$",
+        "campos": [
+            ("Contraprestacao (Ultimo Periodo)", "contraprestacao_p2"),
+            ("Despesa Assistencial (Ultimo Periodo)", "desp_assistencial_p2"),
+            ("Multas Administrativas (Ultimo Periodo)", "multas_adm_p2"),
+            ("Despesas Judiciais (Ultimo Periodo)", "desp_judiciais_p2"),
+        ],
+    },
+    # Página 12: DIOPS Contábil - Página 2 (Indicadores do último período)
+    "diops_contabil_zip_p2": {
+        "incluir": True,
+        "titulo_exec": "Demonstracoes Contabeis (DIOPS) - Indicadores (%)",
+        "campos": [
+            ("Sinistralidade (Ultimo Periodo)", "sinistralidade_p2"),
+            ("Indice Combinado (Ultimo Periodo)", "indice_combinado_p2"),
+            ("Multas / Desp. Administrativa", "multas_sobre_adm_p2"),
+            ("Desp. Judiciais / Desp. Assistencial", "judiciais_sobre_assist_p2"),
+        ],
+    },
+    # Página 13: Processos Sancionadores - Página 1 (Visão Geral e Multas)
+    "base_local_multas_zip_p1": {
+        "incluir": True,
+        "titulo_exec": "Processos Sancionadores e Multas ANS",
+        "campos": [
+            ("Periodo de Decisao", "periodo_decisao"),
+            ("Total de Processos", "total_processos"),
+            ("Total de Multas Pecuniarias", "total_pecuniarias"),
+            ("Valor Total de Multas (R$)", "valor_total_multas"),
+        ],
+    },
+    # Página 14: Processos Sancionadores - Página 2 (Oculto conforme curadoria)
+    "base_local_multas_zip_p2": {
+        "incluir": False,
+        "titulo_exec": "Processos Sancionadores - Evolucao Anual",
+        "campos": [],
+    },
+}
 
 class PDFExecutivoDiretoria(FPDF):
-    """PDF executivo A4 Retrato no padrão visual de tabela + caixas verde ANS."""
+    """PDF executivo A4 Retrato em Azul Petróleo com 4 cartões de síntese por página."""
     def __init__(self, operadora_txt, periodo_txt):
         super().__init__(orientation="P", unit="mm", format="A4")
         self.operadora_txt = limpar_texto_pdf(operadora_txt)
@@ -3147,299 +3402,377 @@ class PDFExecutivoDiretoria(FPDF):
         self.alias_nb_pages()
 
     def header(self):
-        self.set_fill_color(*VERDE_ANS_ESCURO)
-        self.rect(12, 10, 186, 22, style="F", round_corners=True, corner_radius=2.5)
+        # Barra institucional superior em Azul Petróleo (#0F5C75)
+        self.set_fill_color(*COR_EXEC_PRIMARIA)
+        self.rect(12, 10, 186, 23, style="F", round_corners=True, corner_radius=2.5)
 
-        self.set_xy(17, 14)
-        self.set_font("Arial", "B", 13.5)
+        self.set_xy(17, 13.5)
+        self.set_font("Arial", "B", 13.0)
         self.set_text_color(255, 255, 255)
-        self.cell(176, 7, "Relatorio Executivo - Indicadores ANS", ln=True)
+        self.cell(176, 6.5, "Relatorio Executivo - Sintese de Indicadores ANS", ln=True)
 
-        self.set_xy(17, 22)
-        self.set_font("Arial", "", 8.2)
-        self.set_text_color(228, 242, 234)
-        linha_meta = (
-            f"Operadora: {self.operadora_txt[:28]}  |  "
-            f"Periodo: {self.periodo_txt}  |  "
-            f"Emissao: {self.data_emissao}"
+        # Linha 1 de metadados: Operadora Selecionada (código + razão social quando capturada)
+        self.set_xy(17, 20.5)
+        self.set_font("Arial", "B", 8.0)
+        self.set_text_color(230, 242, 246)
+        self.cell(176, 4.5, limpar_texto_pdf(f"Operadora: {self.operadora_txt[:82]}"), ln=True)
+
+        # Linha 2 de metadados: Período Selecionado e Data de Emissão
+        self.set_xy(17, 25.5)
+        self.set_font("Arial", "", 8.0)
+        self.set_text_color(212, 232, 239)
+        self.cell(
+            176,
+            4.5,
+            limpar_texto_pdf(f"Periodo Selecionado: {self.periodo_txt}   |   Data de Emissao: {self.data_emissao}"),
+            ln=True,
         )
-        self.cell(176, 5, limpar_texto_pdf(linha_meta), ln=True)
-        self.set_y(39)
+        self.set_y(38)
 
     def footer(self):
+        # Rodapé institucional limpo (sem links externos)
         self.set_y(-13)
-        self.set_draw_color(*VERDE_ANS_BORDA)
+        self.set_draw_color(*COR_EXEC_BORDA)
         self.line(12, self.get_y(), 198, self.get_y())
         self.set_font("Arial", "", 7.5)
-        self.set_text_color(95, 110, 102)
-        self.cell(145, 7, f"Emitido em {self.data_emissao} | Fonte: Dados Publicos ANS")
+        self.set_text_color(*COR_EXEC_TEXTO_SUAVE)
+        self.cell(145, 7, f"Relatorio Executivo ANS | Emitido em {self.data_emissao}")
         self.cell(41, 7, f"Pagina {self.page_no()} de {{nb}}", align="R")
 
+def _normalizar_chave_exec(texto):
+    """Remove acentos e padroniza texto em minúsculas para matching seguro de rótulos."""
+    s = unicodedata.normalize("NFKD", str(texto or "")).encode("ASCII", "ignore").decode("ASCII")
+    return re.sub(r"\s+", " ", s).lower().strip()
 
-def extrair_metricas_executivo(resultados_finais):
-    """Consolida métricas reais dos blocos processados na execução atual."""
-    metricas = {
-        "tem_nip": False,
-        "total_nip": 0,
-        "total_nip_fmt": "0",
-        "faixa_top": "N/D",
-        "pct_idosos_60_mais": 0.0,
-        "sexo_top": "N/D",
-        "tem_rag": False,
-        "rag_resumo_linha": "",
-        "paineis_com_dados": 0,
-        "paineis_total": 0,
-    }
+def _buscar_cartao_por_rotulo(cartoes, palavras_chave, indice_fallback=None, excluir=None):
+    """
+    Procura o valor de um cartão pelo rótulo capturado no DOM do Power BI.
+    Usa o índice posicional como fallback seguro caso o rótulo venha abreviado.
+    """
+    excluir = excluir or []
+    for val, rot in cartoes:
+        rot_norm = _normalizar_chave_exec(rot)
+        val_norm = _normalizar_chave_exec(val)
+        if any(ex in rot_norm or ex in val_norm for ex in excluir):
+            continue
+        if all(pk in rot_norm for pk in palavras_chave):
+            return str(val).strip()
+
+    if indice_fallback is not None and 0 <= indice_fallback < len(cartoes):
+        return str(cartoes[indice_fallback][0]).strip()
+    return "N/D"
+
+def _extrair_dicionario_pagina(id_pagina, bloco):
+    """
+    Constrói o dicionário {chave: valor} específico de cada página do relatório
+    a partir dos dados capturados no DOM (Power BI) ou nos motores estruturados.
+    """
+    conteudo = bloco.get("conteudo", {}) if isinstance(bloco.get("conteudo"), dict) else {}
+    dados_pbi = bloco.get("dados_exec", {}) if isinstance(bloco.get("dados_exec"), dict) else {}
+    cartoes = dados_pbi.get("cartoes", [])
+    top_subs = dados_pbi.get("top_subtemas", [])
+
+    # --- PÁGINA 1: PAINEL 1 - PÁG. 3 (VISÃO POR UF) ---
+    if id_pagina == "p1_pag3":
+        # Ordem visual na tela: [0..2] Médico-Hospitalar | [3..5] Exclusivamente Odontológico
+        return {
+            "demandas_med": cartoes[0][0] if len(cartoes) > 0 else "N/D",
+            "benef_med": cartoes[2][0] if len(cartoes) > 2 else "N/D",
+            "demandas_odo": cartoes[3][0] if len(cartoes) > 3 else "N/D",
+            "benef_odo": cartoes[5][0] if len(cartoes) > 5 else "N/D",
+        }
+
+    # --- PÁGINA 2: PAINEL 1 - PÁG. 4 (HISTÓRICO QUANTITATIVO) ---
+    if id_pagina == "p1_pag4":
+        # Os 2 primeiros cartões pertencem à operadora escolhida
+        return {
+            "qtd_total_op": cartoes[0][0] if len(cartoes) > 0 else "N/D",
+            "media_mensal_op": cartoes[1][0] if len(cartoes) > 1 else "N/D",
+        }
+
+    # --- PÁGINA 3: PAINEL 1 - PÁG. 6 (VISÃO POR OPERADORA - GERAL) ---
+    if id_pagina == "p1_pag6":
+        med_benef = _buscar_cartao_por_rotulo(cartoes, ["beneficiario"], indice_fallback=2)
+        porte = _buscar_cartao_por_rotulo(cartoes, ["porte"], indice_fallback=4)
+        if porte == "N/D":
+            for val, _ in cartoes:
+                if _normalizar_chave_exec(val) in ("grande", "medio", "pequeno"):
+                    porte = val
+                    break
+        return {
+            "media_benef_op": med_benef,
+            "porte_op": porte,
+        }
+
+    # --- PÁGINA 4: PAINEL 1 - PÁG. 6 (TOP 3 SUBTEMAS) ---
+    if id_pagina == "p1_pag6_tema_subtema":
+        saida_subs = {"top_sub_1": "N/D", "top_sub_2": "N/D", "top_sub_3": "N/D"}
+        for idx_s, (nome_s, qtd_s, pct_s) in enumerate(top_subs[:3], start=1):
+            saida_subs[f"top_sub_{idx_s}"] = f"{nome_s}: {qtd_s} ({pct_s})"
+        return saida_subs
+
+    # --- PÁGINA 6: PDA NIP - PÁGINA 1 (PERFIL DEMOGRÁFICO) ---
+    if id_pagina == "csv_nip_estatisticas_p1":
+        return {
+            "faixa_etaria_lider": conteudo.get("lider_idade", "N/D"),
+            "sexo_feminino_pct": conteudo.get("pct_feminino", "0,0%"),
+            "sexo_masculino_pct": conteudo.get("pct_masculino", "0,0%"),
+        }
+
+    # --- PÁGINA 7: PDA NIP - PÁGINA 2 (CONTRATAÇÃO E CLASSIFICAÇÃO) ---
+    if id_pagina == "csv_nip_estatisticas_p2":
+        return {
+            "plano_lider": conteudo.get("lider_plano", "N/D"),
+            "inativa_pct": conteudo.get("pct_inativa", "0,0%"),
+            "nucleo_pct": conteudo.get("pct_nucleo", "0,0%"),
+        }
+
+    # --- PÁGINAS 8 E 9: PAINEL 3 (IGR MÉDICO-HOSPITALAR E ODONTOLÓGICO) ---
+    if id_pagina in ("p3_pag7", "p3_pag7_odontologico"):
+        return {"igr_valor": _buscar_cartao_por_rotulo(cartoes, ["igr"], indice_fallback=2)}
+
+    # --- PÁGINA 10: PAINEL 4 (TIR) ---
+    if id_pagina == "p4_pag7_tir":
+        tir_val = _buscar_cartao_por_rotulo(
+            cartoes, ["tir"], indice_fallback=0, excluir=["numerador", "denominador"]
+        )
+        return {"tir_valor": tir_val}
+
+    # --- PÁGINA 11: DIOPS CONTÁBIL - PÁGINA 1 (VALORES EM R$ DO ÚLTIMO PERÍODO) ---
+    if id_pagina == "diops_contabil_zip_p1":
+        p2_lbl = conteudo.get("periodo_2", "")
+        linhas = conteudo.get("linhas", [])
+        mapa_rub = {str(r[0]).strip(): (r[3] if len(r) > 3 else "N/D") for r in linhas}
+        suf = f" ({p2_lbl})" if p2_lbl else ""
+        return {
+            "contraprestacao_p2": f"{mapa_rub.get('Contraprestacao', 'N/D')}{suf}",
+            "desp_assistencial_p2": f"{mapa_rub.get('Despesa Assistencial', 'N/D')}{suf}",
+            "multas_adm_p2": f"{mapa_rub.get('Multas Administrativas', 'N/D')}{suf}",
+            "desp_judiciais_p2": f"{mapa_rub.get('Despesas Judiciais', 'N/D')}{suf}",
+        }
+
+    # --- PÁGINA 12: DIOPS CONTÁBIL - PÁGINA 2 (INDICADORES DO ÚLTIMO PERÍODO) ---
+    if id_pagina == "diops_contabil_zip_p2":
+        p2_lbl = conteudo.get("periodo_2", "")
+        linhas_ind = conteudo.get("linhas_indicadores", [])
+
+        def _pegar_ind(prefixo):
+            for r in linhas_ind:
+                if str(r[0]).startswith(prefixo) and len(r) > 3:
+                    return str(r[3])
+            return "N/D"
+
+        suf = f" ({p2_lbl})" if p2_lbl else ""
+        return {
+            "sinistralidade_p2": f"{_pegar_ind('Sinistralidade')}{suf}",
+            "indice_combinado_p2": f"{_pegar_ind('Indice Combinado')}{suf}",
+            "multas_sobre_adm_p2": f"{_pegar_ind('Multas / Desp. Administrativa')}{suf}",
+            "judiciais_sobre_assist_p2": f"{_pegar_ind('Desp. Judiciais / Desp. Assistencial')}{suf}",
+        }
+
+    # --- PÁGINA 13: PROCESSOS SANCIONADORES E MULTAS - PÁGINA 1 ---
+    if id_pagina == "base_local_multas_zip_p1":
+        kpis_dict = {str(k): str(v) for k, v in conteudo.get("kpis", [])}
+        per_dec = str(conteudo.get("periodo_decisao", "Serie Historica")).replace("Ano de Decisao:", "").strip()
+        return {
+            "periodo_decisao": per_dec,
+            "total_processos": kpis_dict.get("TOTAL DE PROCESSOS", "N/D"),
+            "total_pecuniarias": kpis_dict.get("MULTAS PECUNIARIAS (QTD)", "N/D"),
+            "valor_total_multas": kpis_dict.get("VALOR TOTAL DE MULTAS", "N/D"),
+        }
+
+    return {}
+
+def extrair_itens_executivo(resultados_finais, termo_op):
+    """
+    Desdobra os blocos nas páginas reais do Relatório Completo, consulta o MAPA_EXECUTIVO
+    e devolve (operadora_completa, lista_cartoes_executivos).
+    """
+    operadora_completa = termo_op
+    itens_exec = []
+    num_pagina_completo = 0
 
     for bloco in resultados_finais:
-        formato = bloco.get("formato")
-        conteudo = bloco.get("conteudo", {})
-
-        if formato == "imagem":
-            metricas["paineis_total"] += 1
-            if bloco.get("resumo_tela"):
-                metricas["paineis_com_dados"] += 1
-
-        elif formato == "estatisticas_nip" and isinstance(conteudo, dict):
-            total = int(conteudo.get("total_demandas", 0) or 0)
-            metricas["tem_nip"] = True
-            metricas["total_nip"] = total
-            metricas["total_nip_fmt"] = f"{total:,}".replace(",", ".")
-
-            if total > 0:
-                linhas_id = conteudo.get("tabela_idade", {}).get("linhas", [])[:-1]
-                melhor_faixa, maior_qtd, pct_melhor = "N/D", -1, 0.0
-                soma_60_mais = 0
-
-                for row in linhas_id:
-                    nome_f = str(row[0])
-                    qtd_f = int(str(row[1]).replace(".", ""))
-                    pct_f = float(str(row[2]).replace("%", "").replace(",", "."))
-                    if qtd_f > maior_qtd and "Nao informado" not in nome_f:
-                        maior_qtd = qtd_f
-                        melhor_faixa = nome_f
-                        pct_melhor = pct_f
-                    if any(prefixo in nome_f for prefixo in ("60-79", "80+")):
-                        soma_60_mais += qtd_f
-
-                metricas["faixa_top"] = f"{melhor_faixa} ({pct_melhor:.1f}%)"
-                metricas["pct_idosos_60_mais"] = (soma_60_mais / total) * 100
-
-                linhas_sx = conteudo.get("tabela_sexo", {}).get("linhas", [])[:-1]
-                melhor_sx, maior_qtd_sx, pct_sx = "N/D", -1, 0.0
-                for row in linhas_sx:
-                    nome_s = str(row[0])
-                    qtd_s = int(str(row[1]).replace(".", ""))
-                    pct_s = float(str(row[2]).replace("%", "").replace(",", "."))
-                    if qtd_s > maior_qtd_sx and "Nao informado" not in nome_s:
-                        maior_qtd_sx = qtd_s
-                        melhor_sx = nome_s
-                        pct_sx = pct_s
-                metricas["sexo_top"] = f"{melhor_sx} ({pct_sx:.1f}%)"
-
-        elif formato == "tabela" and "4.15" in bloco.get("subtitulo", ""):
-            linhas_rag = conteudo.get("linhas", [])
-            if linhas_rag:
-                metricas["tem_rag"] = True
-                ultima = linhas_rag[-1]
-                metricas["rag_resumo_linha"] = " | ".join(
-                    str(c) for c in ultima if str(c).strip() != "-"
-                )
-
-    return metricas
-
-def resumir_linha_tabela(bloco, metricas):
-    """Retorna (sintese_curta, status_preenchimento) para 1 página/bloco."""
-    formato = bloco.get("formato")
-    conteudo = bloco.get("conteudo")
-
-    if formato == "imagem":
-        trechos = bloco.get("resumo_tela") or []
-        if trechos:
-            amostra = " | ".join(trechos[:6])
-            return amostra[:220], "Dados capturados"
-        return (
-            "Painel visual anexado no Relatorio PDF sem texto numerico exposto no DOM.",
-            "Anexo visual",
-        )
-
-    if formato == "estatisticas_nip" and isinstance(conteudo, dict):
-        if metricas["total_nip"] > 0:
-            sintese = (
-                f"Total de NIPs no periodo: {metricas['total_nip_fmt']} "
-                f"(contagem por NR_DEMANDA). Topo: {metricas['faixa_top']} e "
-                f"sexo {metricas['sexo_top']}."
-            )
-            return sintese, "Base consolidada"
-        return "0 demandas NIP encontradas para os filtros selecionados.", "Sem registros"
-
-    if formato == "tabela" and isinstance(conteudo, dict):
-        linhas = conteudo.get("linhas", [])
-        if not linhas:
-            return "Tabela consultada sem linhas retornadas.", "Sem registros"
-        ultima = " | ".join(str(c) for c in linhas[-1] if str(c).strip() != "-")
-        return (
-            f"{len(linhas)} linha(s) extraida(s). Referencia final: {ultima[:160]}.",
-            "Tabela extraida",
-        )
-
-    if formato == "texto":
-        txt = re.sub(r"\s+", " ", str(conteudo or "")).strip()
-        if not txt:
-            return "Documento sem trechos correspondentes ao filtro.", "Sem registros"
-        return txt[:200] + ("..." if len(txt) > 200 else ""), "Texto extraido"
-
-    if formato == "contabil_diops" and isinstance(conteudo, dict):
-        status = "Base contabil consolidada" if conteudo.get("tem_dados") else "Sem registros"
-        return conteudo.get("resumo_executivo", "Demonstracoes contabeis processadas."), status
-
-    if formato == "boletim_excel_simples" and isinstance(conteudo, dict):
-        if conteudo.get("tem_dados"):
-            return conteudo.get("resumo_executivo", "Base interna consolidada."), "Base interna consolidada"
-        return conteudo.get("mensagem", "Sem registros na base interna."), "Sem registros"
-    
-    return "Bloco processado na emissao atual.", "Processado"
-
-
-def calcular_linhas_celula(pdf, texto, largura_mm):
-    """Estima quantas linhas multi_cell ocupará para alinhar a altura da linha da tabela."""
-    txt = limpar_texto_pdf(texto)
-    largura_util = max(largura_mm - 4, 8)
-    total = 0
-    for paragrafo in txt.split("\n"):
-        if not paragrafo:
-            total += 1
+        if not isinstance(bloco, dict):
             continue
-        palavras = paragrafo.split(" ")
-        linha_atual = ""
-        for p in palavras:
-            teste = f"{linha_atual} {p}".strip()
-            if pdf.get_string_width(teste) <= largura_util:
-                linha_atual = teste
-            else:
-                total += 1
-                linha_atual = p
-        if linha_atual:
-            total += 1
-    return max(total, 1)
+
+        formato = bloco.get("formato")
+        id_bloco = bloco.get("id") or formato
+
+        # Tenta enriquecer o cabeçalho com o nome completo da operadora lido do Power BI
+        if operadora_completa == termo_op and isinstance(bloco.get("dados_exec"), dict):
+            nome_lido = bloco["dados_exec"].get("nome_operadora", "").strip()
+            if nome_lido:
+                operadora_completa = nome_lido
+
+        # Boletins de 2 páginas geram 2 entradas reais (p1 e p2) para manter 1:1 com o Completo
+        if formato == "estatisticas_nip":
+            sub_paginas = [
+                ("csv_nip_estatisticas_p1", bloco.get("titulo", "Estatisticas PDA NIP")),
+                ("csv_nip_estatisticas_p2", bloco.get("titulo", "Estatisticas PDA NIP")),
+            ]
+        elif formato == "contabil_diops":
+            sub_paginas = [
+                ("diops_contabil_zip_p1", bloco.get("titulo", "Demonstracoes Contabeis (DIOPS)")),
+                ("diops_contabil_zip_p2", bloco.get("titulo", "Demonstracoes Contabeis (DIOPS)")),
+            ]
+        elif formato == "boletim_multas_local":
+            sub_paginas = [
+                ("base_local_multas_zip_p1", bloco.get("titulo", "Processos Sancionadores e Multas")),
+                ("base_local_multas_zip_p2", bloco.get("titulo", "Processos Sancionadores e Multas")),
+            ]
+        else:
+            sub_paginas = [(id_bloco, bloco.get("titulo", f"Bloco {id_bloco}"))]
+
+        for id_pag, titulo_padrao in sub_paginas:
+            num_pagina_completo += 1
+            cfg_exec = MAPA_EXECUTIVO.get(id_pag)
+
+            # Se estiver explicitamente oculto no MAPA_EXECUTIVO (ex: Pág. 5 e Pág. 14), pula
+            if cfg_exec is not None and not cfg_exec.get("incluir", True):
+                continue
+
+            dados_extraidos = _extrair_dicionario_pagina(id_pag, bloco)
+            campos_cfg = cfg_exec.get("campos", []) if cfg_exec else []
+            pares_exibir = [
+                (rotulo, dados_extraidos.get(chave, "N/D"))
+                for rotulo, chave in campos_cfg
+            ]
+
+            # Fallback automático caso um novo bloco seja adicionado no futuro sem entrada no MAPA_EXECUTIVO
+            if not pares_exibir:
+                trechos = bloco.get("resumo_tela") or []
+                resumo_fb = " | ".join(trechos[:3]) if trechos else "Bloco incluido no Relatorio Completo."
+                pares_exibir = [("Sintese", resumo_fb[:140])]
+
+            itens_exec.append({
+                "pagina_ref": f"Pag. {num_pagina_completo:02d}",
+                "titulo": (cfg_exec.get("titulo_exec") if cfg_exec else titulo_padrao),
+                "pares": pares_exibir,
+            })
+
+    return operadora_completa, itens_exec
 
 
-def desenhar_caixa_verde(pdf, titulo, corpo):
-    """Desenha caixa cinza-esverdeada suave com filete vertical verde à esquerda."""
-    largura_caixa = 186
-    pdf.set_font("Arial", "", 8.6)
-    n_linhas = calcular_linhas_celula(pdf, corpo, largura_caixa - 8)
-    altura_caixa = 11 + (n_linhas * 4.5)
+def desenhar_cartao_executivo(pdf, item_exec, y_top, altura_card):
+    """
+    Desenha um cartão horizontal de síntese ocupando ~25% da área útil da folha (4 por página),
+    com cabeçalho Azul Gelo, filete Azul Petróleo à esquerda e grade organizada de indicadores.
+    """
+    x_ini = 12.0
+    largura = 186.0
 
-    if pdf.get_y() + altura_caixa > 276:
-        pdf.add_page()
+    # Fundo suave e borda externa do cartão
+    pdf.set_fill_color(*COR_EXEC_FUNDO_CARD)
+    pdf.set_draw_color(*COR_EXEC_BORDA)
+    pdf.rect(x_ini, y_top, largura, altura_card, "DF")
 
-    y0 = pdf.get_y()
-    pdf.set_fill_color(*VERDE_ANS_SUAVE)
-    pdf.rect(12, y0, largura_caixa, altura_caixa, "F")
-    pdf.set_fill_color(*VERDE_ANS_MEDIO)
-    pdf.rect(12, y0, 1.5, altura_caixa, "F")
+    # Faixa superior do título do cartão
+    h_faixa = 7.2
+    pdf.set_fill_color(*COR_EXEC_SUAVE)
+    pdf.rect(x_ini, y_top, largura, h_faixa, "F")
 
-    pdf.set_xy(16.5, y0 + 2.5)
-    pdf.set_font("Arial", "B", 9.5)
-    pdf.set_text_color(*VERDE_ANS_ESCURO)
-    pdf.cell(largura_caixa - 8, 5, limpar_texto_pdf(titulo), ln=True)
+    # Filete vertical Azul Petróleo à esquerda
+    pdf.set_fill_color(*COR_EXEC_PRIMARIA)
+    pdf.rect(x_ini, y_top, 2.2, altura_card, "F")
 
-    pdf.set_xy(16.5, y0 + 8)
-    pdf.set_font("Arial", "", 8.6)
-    pdf.set_text_color(38, 45, 42)
-    pdf.multi_cell(largura_caixa - 8, 4.5, limpar_texto_pdf(corpo))
-    pdf.set_y(y0 + altura_caixa + 4)
+    # Título do bloco à esquerda e referência da página do Relatório Completo à direita
+    pdf.set_xy(x_ini + 4.5, y_top + 1.2)
+    pdf.set_font("Arial", "B", 9.0)
+    pdf.set_text_color(*COR_EXEC_PRIMARIA)
+    pdf.cell(145, 4.8, limpar_texto_pdf(item_exec["titulo"]))
 
+    pdf.set_xy(x_ini + 150, y_top + 1.2)
+    pdf.set_font("Arial", "B", 7.6)
+    pdf.set_text_color(*COR_EXEC_SECUNDARIA)
+    pdf.cell(33, 4.8, limpar_texto_pdf(f"Ref.: {item_exec['pagina_ref']}"), align="R")
+
+    # Renderiza os indicadores em grade de 2 colunas (ou 1 coluna quando houver <= 2 itens)
+    pares = item_exec.get("pares", [])
+    n_pares = len(pares)
+    cols = 1 if n_pares <= 2 else 2
+    linhas_grid = max(1, (n_pares + cols - 1) // cols)
+
+    y_corpo = y_top + h_faixa + 2.2
+    altura_disponivel = altura_card - h_faixa - 3.5
+    h_slot = min(21.0, altura_disponivel / linhas_grid)
+    w_col = (largura - 8.0) / cols
+
+    for idx_p, (rotulo, valor) in enumerate(pares):
+        r_idx = idx_p // cols
+        c_idx = idx_p % cols
+        x_cel = x_ini + 4.5 + (c_idx * w_col)
+        y_cel = y_corpo + (r_idx * h_slot)
+
+        # Rótulo discreto acima
+        pdf.set_xy(x_cel, y_cel)
+        pdf.set_font("Arial", "", 7.5)
+        pdf.set_text_color(*COR_EXEC_TEXTO_SUAVE)
+        pdf.cell(w_col - 2.0, 3.8, limpar_texto_pdf(rotulo))
+
+        # Valor principal em destaque Azul Petróleo Escuro abaixo
+        val_txt = limpar_texto_pdf(str(valor))
+        tam_v = 8.4 if len(val_txt) > 36 else 9.5
+        pdf.set_xy(x_cel, y_cel + 3.9)
+        pdf.set_font("Arial", "B", tam_v)
+        pdf.set_text_color(*COR_EXEC_TEXTO_ESC)
+        pdf.cell(w_col - 2.0, 4.8, val_txt[:54])
 
 def gerar_pdf_executivo_diretoria(resultados_finais, termo_op, periodo_str):
-    """Gera o Relatório Executivo com tabela 1:1 por página/bloco e caixas de síntese."""
-    m = extrair_metricas_executivo(resultados_finais)
-    pdf_exec = PDFExecutivoDiretoria(operadora_txt=termo_op, periodo_txt=periodo_str)
+    """
+    Gera o Relatório Executivo A4 Retrato em Azul Petróleo com exatamente 4 cartões
+    por página (25% da altura útil cada) e caixa final de escopo.
+    """
+    operadora_completa, itens_exec = extrair_itens_executivo(resultados_finais, termo_op)
+    pdf_exec = PDFExecutivoDiretoria(operadora_txt=operadora_completa, periodo_txt=periodo_str)
     pdf_exec.set_auto_page_break(auto=False)
     pdf_exec.add_page()
 
-    pdf_exec.set_xy(12, pdf_exec.get_y())
-    pdf_exec.set_font("Arial", "B", 10.5)
-    pdf_exec.set_text_color(*VERDE_ANS_ESCURO)
-    pdf_exec.cell(186, 6, "Resumo por Pagina / Bloco do Relatorio", ln=True)
-    pdf_exec.ln(1.5)
+    # Área útil vertical da página A4 Retrato: de y = 38 mm até y = 278 mm (240 mm)
+    # 4 cartões de 55 mm + espaçamento de 4 mm = 232 mm (25% por cartão, exatamente 4 por folha)
+    cartoes_por_pagina = 4
+    altura_card = 55.0
+    gap_card = 4.0
 
-    larguras = [48, 102, 36]
-    cabecalhos = ["Pagina / Bloco", "Sintese Executiva (1 item por bloco)", "Status de Preenchimento"]
-
-    def desenhar_cabecalho_tabela():
-        y_h = pdf_exec.get_y()
-        pdf_exec.set_fill_color(*VERDE_ANS_ESCURO)
-        pdf_exec.set_draw_color(*VERDE_ANS_ESCURO)
-        pdf_exec.set_text_color(255, 255, 255)
-        pdf_exec.set_font("Arial", "B", 8.2)
-        x_cur = 12
-        for w_col, titulo_col in zip(larguras, cabecalhos):
-            pdf_exec.set_xy(x_cur, y_h)
-            pdf_exec.cell(w_col, 8, limpar_texto_pdf(titulo_col), border=1, align="L", fill=True)
-            x_cur += w_col
-        pdf_exec.set_y(y_h + 8)
-
-    desenhar_cabecalho_tabela()
-
-    for idx, bloco in enumerate(resultados_finais, start=1):
-        col_pag = f"Pagina {idx} - {bloco.get('titulo', f'Bloco {idx}')}"
-        col_sintese, col_status = resumir_linha_tabela(bloco, m)
-        textos_linha = [col_pag, col_sintese, col_status]
-
-        pdf_exec.set_font("Arial", "", 8.2)
-        max_linhas = max(
-            calcular_linhas_celula(pdf_exec, txt, w_col)
-            for txt, w_col in zip(textos_linha, larguras)
-        )
-        altura_row = max(9.5, (max_linhas * 4.3) + 4)
-
-        if pdf_exec.get_y() + altura_row > 274:
+    for idx, item_exec in enumerate(itens_exec):
+        pos_na_pagina = idx % cartoes_por_pagina
+        if idx > 0 and pos_na_pagina == 0:
             pdf_exec.add_page()
-            desenhar_cabecalho_tabela()
 
-        y_row = pdf_exec.get_y()
-        fundo = VERDE_ANS_ZEBRA if idx % 2 == 0 else (255, 255, 255)
-        x_cur = 12
+        y_atual = 38.0 + pos_na_pagina * (altura_card + gap_card)
+        desenhar_cartao_executivo(pdf_exec, item_exec, y_atual, altura_card)
 
-        for c_idx, (txt, w_col) in enumerate(zip(textos_linha, larguras)):
-            pdf_exec.set_fill_color(*fundo)
-            pdf_exec.set_draw_color(*VERDE_ANS_BORDA)
-            pdf_exec.rect(x_cur, y_row, w_col, altura_row, "DF")
-
-            pdf_exec.set_xy(x_cur + 2, y_row + 2)
-            pdf_exec.set_font("Arial", "B" if c_idx == 0 else "", 8.1)
-            pdf_exec.set_text_color(30, 38, 34)
-            pdf_exec.multi_cell(w_col - 4, 4.3, limpar_texto_pdf(txt), align="L")
-            x_cur += w_col
-
-        pdf_exec.set_y(y_row + altura_row)
-
-    pdf_exec.ln(6)
-
-    texto_escopo = (
-        f"Consolidacao automatica de {len(resultados_finais)} bloco(s) para a operadora "
-        f"{termo_op} no periodo de {periodo_str}, mantendo correspondencia direta com "
-        f"as paginas do Relatorio PDF emitido em {pdf_exec.data_emissao}."
-    )
-    desenhar_caixa_verde(pdf_exec, "Escopo e Consistencia dos Dados", texto_escopo)
-
-    if m["tem_nip"] and m["total_nip"] > 0:
-        texto_atencao = (
-            f"O periodo consolidou {m['total_nip_fmt']} demandas NIP unicas (NR_DEMANDA), "
-            f"com maior concentracao em {m['faixa_top']}, predominancia do sexo "
-            f"{m['sexo_top']} e {m['pct_idosos_60_mais']:.1f}% no publico 60+. "
-            f"Paineis Power BI com valores capturados da tela: "
-            f"{m['paineis_com_dados']} de {m['paineis_total']}."
-        )
+    # Caixa discreta de encerramento (escopo da emissão)
+    if not itens_exec:
+        y_fim = 40.0
+    elif len(itens_exec) % cartoes_por_pagina == 0:
+        pdf_exec.add_page()
+        y_fim = 38.0
     else:
-        texto_atencao = (
-            f"Validar o alinhamento do periodo ({periodo_str}) e do registro ({termo_op}): "
-            f"a base CSV de demandas NIP retornou 0 registros nesta emissao. "
-            f"Paineis Power BI com valores capturados: {m['paineis_com_dados']} de {m['paineis_total']}."
-        )
-    desenhar_caixa_verde(pdf_exec, "Ponto de Atencao para a Diretoria", texto_atencao)
+        y_fim = 38.0 + (len(itens_exec) % cartoes_por_pagina) * (altura_card + gap_card) + 1.0
+
+    if y_fim + 18.0 > 280.0:
+        pdf_exec.add_page()
+        y_fim = 38.0
+
+    pdf_exec.set_fill_color(*COR_EXEC_SUAVE)
+    pdf_exec.rect(12.0, y_fim, 186.0, 15.0, "F")
+    pdf_exec.set_fill_color(*COR_EXEC_PRIMARIA)
+    pdf_exec.rect(12.0, y_fim, 2.2, 15.0, "F")
+
+    pdf_exec.set_xy(16.5, y_fim + 2.0)
+    pdf_exec.set_font("Arial", "B", 8.5)
+    pdf_exec.set_text_color(*COR_EXEC_PRIMARIA)
+    pdf_exec.cell(178, 4.5, "Escopo da Sintese Executiva", ln=True)
+
+    pdf_exec.set_xy(16.5, y_fim + 6.8)
+    pdf_exec.set_font("Arial", "", 7.8)
+    pdf_exec.set_text_color(*COR_EXEC_TEXTO_ESC)
+    texto_escopo = (
+        f"Sintese automatica de {len(itens_exec)} secao(oes) prioritaria(s) extraidas do Relatorio Consolidado ANS "
+        f"para {operadora_completa[:55]} ({periodo_str})."
+    )
+    pdf_exec.cell(178, 4.5, limpar_texto_pdf(texto_escopo))
 
     saida_exec = pdf_exec.output()
     return bytes(saida_exec) if isinstance(saida_exec, (bytes, bytearray)) else saida_exec.encode("latin-1")
