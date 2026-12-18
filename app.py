@@ -304,6 +304,7 @@ CATALOGO_RELATORIO = [
         "tipo": "zip_local_multas",
         "nome_menu": "Base Interna (ZIP): Processos Sancionadores e Multas",
         "titulo_pdf": "Processos Sancionadores e Multas ANS - Historico da Operadora",
+        "rotulo_fonte": "Dados Internos",  # Texto fixo exibido no rodapé (sem link externo)
         "ativo_por_padrao": True,
         "config": {
             "caminho_arquivo": ARQUIVO_LOCAL_1,
@@ -1999,7 +2000,6 @@ def executar_motor_zip_contabil(item, termo_op, pasta_temp):
         },
     }
 
-
 # ------------------------------------------------------------------------------
 # MOTOR 8: PROCESSOS SANCIONADORES E MULTAS (BASE LOCAL CSV ZIPADA)
 # ------------------------------------------------------------------------------
@@ -2008,7 +2008,6 @@ def _normalizar_ano_sanc(val):
     """Extrai o ano com 4 dígitos (AAAA) ou retorna 'S/ Inf.' se vazio."""
     s = re.sub(r"\D", "", str(val or "").strip())
     return s[:4] if len(s) >= 4 else "S/ Inf."
-
 
 def _montar_matriz_unica_sanc(df, col_linha, col_coluna, col_dem, rotulo_canto):
     """
@@ -2189,6 +2188,8 @@ def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
     base_dir = os.path.dirname(os.path.abspath(__file__))
     caminho_abs = os.path.join(base_dir, caminho_rel)
     sep_csv = cfg.get("separador", ",")
+    rotulo_interno = item.get("rotulo_fonte") or "Dados Internos"  # Texto do rodapé interno
+
 
     if not os.path.exists(caminho_abs):
         return {
@@ -2196,6 +2197,7 @@ def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
             "formato": "boletim_multas_local",
             "titulo": item["titulo_pdf"],
             "subtitulo": f"Operadora: {termo_op} | Arquivo nao encontrado: {caminho_rel}",
+            "fontes_links": [(rotulo_interno, "")],  # Rodapé textual sem link externo
             "conteudo": {"tem_dados": False, "mensagem": f"Arquivo '{caminho_rel}' nao localizado no repositorio."},
         }
 
@@ -2214,6 +2216,7 @@ def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
                 "formato": "boletim_multas_local",
                 "titulo": item["titulo_pdf"],
                 "subtitulo": f"Operadora: {termo_op} | ZIP sem arquivo CSV",
+                "fontes_links": [(rotulo_interno, "")],  # Rodapé textual sem link externo
                 "conteudo": {"tem_dados": False, "mensagem": "Nenhum arquivo .csv encontrado dentro do .zip."},
             }
 
@@ -2251,6 +2254,7 @@ def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
             "formato": "boletim_multas_local",
             "titulo": item["titulo_pdf"],
             "subtitulo": f"Operadora: {termo_op} | Fonte: {caminho_rel}",
+            "fontes_links": [(rotulo_interno, "")],  # Rodapé textual sem link externo
             "conteudo": {
                 "tem_dados": False,
                 "mensagem": f"Nenhum registro encontrado para a operadora {termo_op} na base local.",
@@ -2355,6 +2359,7 @@ def executar_motor_zip_local_multas(item, termo_op, pasta_temp):
         "formato": "boletim_multas_local",
         "titulo": item.get("titulo_pdf", "Processos Sancionadores e Multas ANS"),
         "subtitulo": f"Operadora: {termo_op} | Fonte: Base Interna ANS | Total de Processos: {total_demandas_unicas:,}".replace(",", "."),
+        "fontes_links": [(rotulo_interno, "")],  # Rodapé textual sem link externo
         "conteudo": {
             "tem_dados": True,
             "periodo_decisao": periodo_decisao_txt,
@@ -2402,15 +2407,16 @@ def desenhar_cabecalho_pagina(pdf, titulo, subtitulo):
 
 def desenhar_rodape_fontes(pdf, fontes_links):
     """
-    Desenha no rodapé da página A4 Paisagem (y = 200.5 mm) os textos curtos clicáveis
-    correspondentes às URLs consultadas (ex: 'Fonte: Painel NIP - ANS' ou múltiplos arquivos).
+    Desenha no rodapé da página A4 Paisagem (y = 200.5 mm) os textos curtos das fontes:
+    - Se houver URL: desenha link clicável sublinhado em Azul Petróleo.
+    - Se a URL estiver vazia (ex: 'Dados Internos'): desenha apenas o texto limpo, sem link.
     Desativa temporariamente o auto_page_break para evitar criação de página em branco.
     """
-    # Filtra apenas pares válidos (texto_curto, url) com URL preenchida
+    # Mantém qualquer item que tenha um rótulo preenchido (com ou sem URL)
     itens_validos = [
-        (limpar_texto_pdf(rotulo).strip(), str(url).strip())
+        (limpar_texto_pdf(rotulo).strip(), str(url or "").strip())
         for rotulo, url in (fontes_links or [])
-        if str(url or "").strip()
+        if str(rotulo or "").strip()
     ]
     if not itens_validos:
         return
@@ -2427,7 +2433,7 @@ def desenhar_rodape_fontes(pdf, fontes_links):
         pdf.set_draw_color(205, 222, 228)
         pdf.line(10, 199.0, 287, 199.0)
 
-        # Rótulo inicial ('Fonte:' no singular ou 'Fontes:' quando houver múltiplos arquivos)
+        # Rótulo inicial ('Fonte:' no singular ou 'Fontes:' quando houver múltiplos itens)
         pdf.set_xy(10, 200.5)
         pdf.set_font("Arial", "B", 7.2)
         pdf.set_text_color(75, 92, 100)
@@ -2435,8 +2441,8 @@ def desenhar_rodape_fontes(pdf, fontes_links):
         w_pref = pdf.get_string_width(prefixo) + 0.5
         pdf.cell(w_pref, 4.2, prefixo, border=0, align="L")
 
-        # Desenha cada link clicável lado a lado separado por ' | '
-        for idx, (texto_link, url_destino) in enumerate(itens_validos):
+        # Desenha cada fonte lado a lado separada por ' | '
+        for idx, (texto_fonte, url_destino) in enumerate(itens_validos):
             if idx > 0:
                 pdf.set_font("Arial", "", 7.2)
                 pdf.set_text_color(120, 135, 142)
@@ -2448,16 +2454,26 @@ def desenhar_rodape_fontes(pdf, fontes_links):
             if espaco_restante < 18:
                 break
 
-            pdf.set_font("Arial", "U", 7.2)
-            pdf.set_text_color(15, 92, 117)  # Azul Petróleo (#0F5C75)
+            tem_link = bool(url_destino)
+            if tem_link:
+                # Estilo link clicável: sublinhado em Azul Petróleo (#0F5C75)
+                pdf.set_font("Arial", "U", 7.2)
+                pdf.set_text_color(15, 92, 117)
+            else:
+                # Estilo texto simples para base interna: regular em cinza ardósia, sem link
+                pdf.set_font("Arial", "", 7.2)
+                pdf.set_text_color(75, 92, 100)
 
             # Ajusta o texto caso ultrapasse o limite direito da página
-            txt_exibir = texto_link
+            txt_exibir = texto_fonte
             while len(txt_exibir) > 6 and pdf.get_string_width(txt_exibir) > espaco_restante:
                 txt_exibir = txt_exibir[:-4] + "..."
 
-            w_link = min(pdf.get_string_width(txt_exibir) + 0.5, espaco_restante)
-            pdf.cell(w_link, 4.2, txt_exibir, border=0, align="L", link=url_destino)
+            w_item = min(pdf.get_string_width(txt_exibir) + 0.5, espaco_restante)
+            if tem_link:
+                pdf.cell(w_item, 4.2, txt_exibir, border=0, align="L", link=url_destino)
+            else:
+                pdf.cell(w_item, 4.2, txt_exibir, border=0, align="L")
 
         # Restaura cor e fonte padrão
         pdf.set_text_color(0, 0, 0)
@@ -3038,6 +3054,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             pdf.set_font("Arial", "I", 10)
             pdf.set_text_color(75, 92, 100)
             pdf.cell(277, 10, limpar_texto_pdf(conteudo.get("mensagem", "Sem dados na base local.")))
+            desenhar_rodape_fontes(pdf, fontes_links)  # Rodapé 'Fonte: Dados Internos' (sem link)
             return
 
         # Esquerda (x=10, w=146): Informação 1 - Matriz ANO_DEMANDA x ANO_AUTO
@@ -3064,6 +3081,8 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             largura_primeira_col=48.0,
         )
 
+        desenhar_rodape_fontes(pdf, fontes_links)  # Rodapé 'Fonte: Dados Internos' na Página 1
+        
         # ======================================================================
         # PÁGINA 2 DE 2: TABELA 3 (TOTAL DE MULTAS) + 2 GRÁFICOS EVOLUTIVOS
         # ======================================================================
@@ -3105,6 +3124,7 @@ def renderizar_bloco_no_pdf(pdf, resultado_bloco):
             w_mm = w_px * esc
             _ = pdf.image(graf_barras, x=110.0 + (175.0 - w_mm) / 2.0, y=113.0, w=w_mm)
 
+        desenhar_rodape_fontes(pdf, fontes_links)  # Rodapé 'Fonte: Dados Internos' na Página 1
 
 # ==============================================================================
 # BLOCO 8: RELATÓRIO EXECUTIVO EM TABELA VERDE ANS (1 LINHA POR PÁGINA/BLOCO)
