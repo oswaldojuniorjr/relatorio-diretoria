@@ -159,25 +159,8 @@ CATALOGO_RELATORIO = [
         }
     },
 
-    # --- ITEM 4: PAINEL 2 - PÁGINA 23 (INDICADORES DE RESULTADO) ---
-    {
-        "id": "p2_pag23",
-        "tipo": "powerbi",
-        "nome_menu": "Painel 2 - Pág. 23: Indicadores de Resultado (Margem de Lucro Líquido)",
-        "titulo_pdf": "Indicadores de Resultado - Margem de Lucro Liquido",
-        "rotulo_fonte": "Painel DIOPE - ANS (Indicadores de Resultado)",  # Texto curto clicável no rodapé
-        "ativo_por_padrao": True,
-        "config": {
-            "url": URL_PAINEL_DIOPE,
-            "pagina": 23,
-            "modo_rapido": True,
-            "regra_operadora": "desmarcar_tudo_e_buscar",
-            "regra_periodo": None,
-            "filtros_extras": []
-        }
-    },
-    
- # --- ITEM 5: TABELA 4.15 DO RELATÓRIO ANUAL DE GESTÃO (PDF PÚBLICO) ---
+       
+ # --- ITEM 4: TABELA 4.15 DO RELATÓRIO ANUAL DE GESTÃO (PDF PÚBLICO) ---
  #   {
  #       "id": "rag_2025_tab_4_15",
  #       "tipo": "pdf_tabela",
@@ -193,7 +176,7 @@ CATALOGO_RELATORIO = [
  #       }
  #   },
     
-    # --- ITEM 6: ESTATÍSTICAS DE DEMANDAS NIP (DADOS ABERTOS CSV ANS) ---
+    # --- ITEM 5: ESTATÍSTICAS DE DEMANDAS NIP (DADOS ABERTOS CSV ANS) ---
     # (Nota: Os links dos CSVs consultados são montados dinamicamente por ano no Motor 6)
     {
         "id": "csv_nip_estatisticas",
@@ -212,7 +195,7 @@ CATALOGO_RELATORIO = [
         }
     },
 
-    # --- ITEM 7: PAINEL 3 (IGR) - PÁG. 7 (2 PRINTS: MÉDICO-HOSPITALAR + ODONTOLÓGICO) ---
+    # --- ITEM 6: PAINEL 3 (IGR) - PÁG. 7 (2 PRINTS: MÉDICO-HOSPITALAR + ODONTOLÓGICO) ---
     {
         "id": "p3_pag7",
         "tipo": "powerbi",
@@ -243,7 +226,7 @@ CATALOGO_RELATORIO = [
         }
     },
 
-    # --- ITEM 8: PAINEL 4 (TIR) - PÁG. 7 (VISÃO POR OPERADORA) ---
+    # --- ITEM 7: PAINEL 4 (TIR) - PÁG. 7 (VISÃO POR OPERADORA) ---
     {
         "id": "p4_pag7_tir",
         "tipo": "powerbi",
@@ -263,6 +246,24 @@ CATALOGO_RELATORIO = [
                 "idx_dropdown_periodo": 2,
                 "sempre_marcar_meses": True
             },
+            "filtros_extras": []
+        }
+    },
+
+     # --- ITEM 8: PAINEL 2 - PÁGINA 23 (INDICADORES DE RESULTADO) ---
+    {
+        "id": "p2_pag23",
+        "tipo": "powerbi",
+        "nome_menu": "Painel 2 - Pág. 23: Indicadores de Resultado (Margem de Lucro Líquido)",
+        "titulo_pdf": "Indicadores de Resultado - Margem de Lucro Liquido",
+        "rotulo_fonte": "Painel DIOPE - ANS (Indicadores de Resultado)",  # Texto curto clicável no rodapé
+        "ativo_por_padrao": True,
+        "config": {
+            "url": URL_PAINEL_DIOPE,
+            "pagina": 23,
+            "modo_rapido": True,
+            "regra_operadora": "desmarcar_tudo_e_buscar",
+            "regra_periodo": None,
             "filtros_extras": []
         }
     },
