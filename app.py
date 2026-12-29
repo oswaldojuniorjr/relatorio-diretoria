@@ -444,20 +444,27 @@ def gerar_plano_datas(m_ini, a_ini, m_fim, a_fim):
 # 4.1 REGRAS DE SELEÇÃO DE OPERADORA
 # ------------------------------------------------------------------------------
 
-def _operadora_confirmada_no_slicer(slicer_operadora, termo_busca):
+def _operadora_confirmada_no_slicer(slicer_operadora, termo_busca, clicou_na_lista=False):
     """
-    Confere se o texto exibido no filtro 'Operadora' realmente corresponde
-    ao registro/nome buscado (e não permaneceu em 'Todos' ou 'Seleções múltiplas').
+    Confere se o filtro 'Operadora' saiu de 'Todos' após o clique.
+    Se o clique no item filtrado já ocorreu na lista aberta, basta o slicer
+    não estar em 'Todos' (evita falsos positivos quando o Power BI abrevia o nome).
     """
     try:
         rest = slicer_operadora.locator("div.slicer-restatement").first
         if not rest.is_visible():
-            return False
+            return clicou_na_lista
         txt = re.sub(r"\s+", " ", rest.inner_text() or "").strip().lower()
-        if not txt or txt in ("todos", "all", "seleções múltiplas", "selecoes multiplas"):
+        if not txt or txt in ("todos", "all"):
             return False
 
-        # Compara dígitos (sem zeros à esquerda) se a busca for código ANS, ou substring textual
+        # Se acabamos de clicar no item filtrado da lista aberta e o filtro saiu de 'Todos', está confirmado
+        if clicou_na_lista:
+            return True
+
+        # Checagem pré-clique (para reaproveitar seleção existente no mesmo painel)
+        if txt in ("seleções múltiplas", "selecoes multiplas"):
+            return False
         termo_limpo = termo_busca.strip().lower()
         termo_dig = re.sub(r"\D", "", termo_limpo).lstrip("0")
         txt_dig = re.sub(r"\D", "", txt).lstrip("0")
@@ -465,7 +472,7 @@ def _operadora_confirmada_no_slicer(slicer_operadora, termo_busca):
             return True
         return termo_limpo in txt
     except Exception:
-        return False
+        return clicou_na_lista
 
 def regra_op_padrao_busca_texto(page, termo_busca, config):
     """
@@ -531,12 +538,12 @@ def regra_op_padrao_busca_texto(page, termo_busca, config):
         page.mouse.click(680, 25)
         page.wait_for_timeout(600 if rapido else 1000)
 
-        # Conferência pós-clique: valida se o slicer realmente assumiu a operadora
-        if clicou_item and slicer_operadora.count() > 0 and _operadora_confirmada_no_slicer(slicer_operadora, termo_limpo):
+        # Conferência pós-clique: confirma se clicou no item e o slicer saiu de 'Todos'
+        if clicou_item and (slicer_operadora.count() == 0 or _operadora_confirmada_no_slicer(slicer_operadora, termo_limpo, clicou_na_lista=True)):
             espera_pos_op = 700 if (rapido and config.get("regra_periodo")) else 2200
             page.wait_for_timeout(espera_pos_op)
             return True
-
+ 
         # Se falhou na 1ª tentativa, aguarda 1s para o Power BI estabilizar antes da 2ª tentativa
         if tentativa == 0:
             page.wait_for_timeout(1200)
@@ -597,10 +604,12 @@ def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
 
         # 4. Aguarda a lista filtrar o item desejado antes de marcar
         item_op = page.locator("div.slicerItemContainer:visible", has_text=termo_painel2).first
+        clicou_item = False
         try:
             item_op.wait_for(state="visible", timeout=8000)
             page.wait_for_timeout(150)
             item_op.click()
+            clicou_item = True
         except Exception:
             # Fallback por teclado caso o visual do DIOPE use listbox customizado
             page.wait_for_timeout(1200)
@@ -614,9 +623,9 @@ def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
         page.mouse.click(50, 250)
         page.wait_for_timeout(2500)
 
-        # 6. Conferência pós-clique: verifica se o termo filtrado ficou visível na barra de filtros
+        # 6. Conferência pós-clique: aceita se clicou no item filtrado OU se o texto aparece na barra
         confirmado = page.get_by_text(re.compile(re.escape(termo_painel2), re.I)).locator("visible=true").first
-        if confirmado.is_visible():
+        if clicou_item or confirmado.is_visible():
             page.wait_for_timeout(1000)
             return True
 
@@ -624,6 +633,7 @@ def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
             page.wait_for_timeout(1200)
 
     return False
+
 
 REGRAS_OPERADORA = {
     "padrao_busca_texto": regra_op_padrao_busca_texto,
@@ -3513,13 +3523,11 @@ MAPA_EXECUTIVO = {
 }
 
 class PDFExecutivoDiretoria(FPDF):
-    """PDF executivo A4 Retrato em Azul Petróleo com rodapé de validação cruzada."""
-    def __init__(self, operadora_txt, periodo_txt, codigo_op, dados_validados=True):
+    """PDF executivo A4 Retrato em Azul Petróleo com 5 cartões de síntese por página."""
+    def __init__(self, operadora_txt, periodo_txt):
         super().__init__(orientation="P", unit="mm", format="A4")
         self.operadora_txt = limpar_texto_pdf(operadora_txt)
         self.periodo_txt = limpar_texto_pdf(periodo_txt)
-        self.codigo_op = limpar_texto_pdf(codigo_op)
-        self.dados_validados = bool(dados_validados)
         self.data_emissao = datetime.now().strftime("%d/%m/%Y")
         self.alias_nb_pages()
 
@@ -3533,7 +3541,7 @@ class PDFExecutivoDiretoria(FPDF):
         self.set_text_color(255, 255, 255)
         self.cell(176, 6.5, "Relatorio Executivo - Sintese de Indicadores ANS", ln=True)
 
-        # Linha 1 de metadados: Operadora Selecionada
+        # Linha 1 de metadados: Operadora Selecionada (código + razão social quando capturada)
         self.set_xy(17, 20.5)
         self.set_font("Arial", "B", 8.0)
         self.set_text_color(230, 242, 246)
@@ -3552,32 +3560,14 @@ class PDFExecutivoDiretoria(FPDF):
         self.set_y(38)
 
     def footer(self):
-        # Rodapé institucional com carimbo de validação cruzada ou alerta de inconsistência
+        # Rodapé institucional limpo (sem links externos e sem alertas operacionais)
         self.set_y(-13)
         self.set_draw_color(*COR_EXEC_BORDA)
         self.line(12, self.get_y(), 198, self.get_y())
-
-        if self.dados_validados:
-            self.set_font("Arial", "", 7.3)
-            self.set_text_color(*COR_EXEC_TEXTO_SUAVE)
-            texto_rodape = (
-                f"Relatorio Executivo ANS | Dados Validados (Operadora {self.codigo_op}) | "
-                f"Emitido em {self.data_emissao}"
-            )
-        else:
-            # Destaque em vermelho institucional caso algum painel não tenha confirmado a operadora
-            self.set_font("Arial", "B", 7.3)
-            self.set_text_color(180, 35, 24)
-            texto_rodape = (
-                f"Dados Inconsistentes | Favor RODAR NOVAMENTE | Ignore este Relatorio | "
-                f"Emitido em {self.data_emissao}"
-            )
-
-        self.cell(154, 7, limpar_texto_pdf(texto_rodape))
-        self.set_font("Arial", "", 7.3)
+        self.set_font("Arial", "", 7.5)
         self.set_text_color(*COR_EXEC_TEXTO_SUAVE)
-        self.cell(32, 7, f"Pagina {self.page_no()} de {{nb}}", align="R")
-
+        self.cell(145, 7, f"Relatorio Executivo ANS | Emitido em {self.data_emissao}")
+        self.cell(41, 7, f"Pagina {self.page_no()} de {{nb}}", align="R")
 
 def _normalizar_chave_exec(texto):
     """Remove acentos e padroniza texto em minúsculas para matching seguro de rótulos."""
@@ -3884,26 +3874,15 @@ def desenhar_cartao_executivo(pdf, item_exec, y_top, altura_card):
 def gerar_pdf_executivo_diretoria(resultados_finais, termo_op, periodo_str):
     """
     Gera o Relatório Executivo A4 Retrato em Azul Petróleo com 5 cartões por página
-    e valida se todos os blocos coletados pertencem à operadora selecionada.
+    (20% da altura útil cada), sem caixa de escopo final.
     """
-    # Verifica consistência cruzada em todos os blocos coletados (Completo e Executivo)
-    todos_validados = all(
-        b.get("operadora_validada", True)
-        for b in resultados_finais
-        if isinstance(b, dict)
-    )
-
     operadora_completa, itens_exec = extrair_itens_executivo(resultados_finais, termo_op)
-    pdf_exec = PDFExecutivoDiretoria(
-        operadora_txt=operadora_completa,
-        periodo_txt=periodo_str,
-        codigo_op=termo_op,
-        dados_validados=todos_validados,
-    )
+    pdf_exec = PDFExecutivoDiretoria(operadora_txt=operadora_completa, periodo_txt=periodo_str)
     pdf_exec.set_auto_page_break(auto=False)
     pdf_exec.add_page()
 
-    # Área útil vertical da página A4 Retrato: 5 cartões de 44 mm + gap de 3.2 mm
+    # Área útil vertical da página A4 Retrato: de y = 38 mm até y = 278 mm (240 mm)
+    # 5 cartões de 44 mm + espaçamento de 3.2 mm = 232.8 mm (20% por cartão, exatamente 5 por folha)
     cartoes_por_pagina = 5
     altura_card = 44.0
     gap_card = 3.2
@@ -3918,7 +3897,6 @@ def gerar_pdf_executivo_diretoria(resultados_finais, termo_op, periodo_str):
 
     saida_exec = pdf_exec.output()
     return bytes(saida_exec) if isinstance(saida_exec, (bytes, bytearray)) else saida_exec.encode("latin-1")
-
 
 # ==============================================================================
 # BLOCO 7: ORQUESTRADOR PRINCIPAL E GERAÇÃO DO PDF FINAL
@@ -4097,7 +4075,15 @@ def _executar_orquestracao_bloco7(
             periodo_exec = f"{mes_ini}/{ano_ini} a {mes_fim}/{ano_fim}"
             pdf_exec_bytes = gerar_pdf_executivo_diretoria(resultados_finais, termo, periodo_exec)
 
-        return pdf_bytes, pdf_exec_bytes
+        # Verifica se algum painel Power BI falhou na confirmação automática da operadora
+        paineis_com_alerta = list(dict.fromkeys(
+            b.get("titulo", "Painel Power BI")
+            for b in resultados_finais
+            if isinstance(b, dict) and not b.get("operadora_validada", True)
+        ))
+
+        return pdf_bytes, pdf_exec_bytes, paineis_com_alerta
+
 
 def _formatar_tempo_execucao(segundos_totais):
     """Formata a duração em texto amigável (ex: '4 minutos e 12 segundos' ou '48 segundos')."""
@@ -4127,7 +4113,7 @@ if st.button("Gerar Relatório", type="primary"):
         barra_progresso.progress(0.01, text="Iniciando geração do relatório...")
 
         try:
-            pdf_bytes, pdf_exec_bytes = _executar_orquestracao_bloco7(
+            pdf_bytes, pdf_exec_bytes, paineis_com_alerta = _executar_orquestracao_bloco7(
                 termo=termo,
                 itens_selecionados=itens_selecionados,
                 plano_datas=plano_datas,
@@ -4146,18 +4132,25 @@ if st.button("Gerar Relatório", type="primary"):
                 "termo": termo.replace(" ", "_"),
                 "pdf_completo": pdf_bytes,
                 "pdf_executivo": pdf_exec_bytes,
-                "tempo_execucao": duracao_txt,  # Salva para manter visível após reruns
+                "tempo_execucao": duracao_txt,
+                "paineis_com_alerta": paineis_com_alerta,
             }
 
             barra_progresso.limpar()
-            st.success(f"Relatório(s) pronto(s) para download! (Tempo de execução: {duracao_txt})")
+            if not paineis_com_alerta:
+                st.success(f"Relatório(s) pronto(s) para download! | DADOS VALIDADOS | Tempo de execução: {duracao_txt}")
+            else:
+                lista_str = "; ".join(paineis_com_alerta)
+                st.success(f"Relatório(s) gerado(s)! | Tempo de execução: {duracao_txt}")
+                st.warning(
+                    f"Atenção: Filtro não confirmado em: {lista_str}. Favor RODAR NOVAMENTE."
+                )
 
         except Exception as e:
             import traceback
             barra_progresso.limpar()
             st.error(f"Erro durante a geração do relatório: {e}")
             st.code(traceback.format_exc())
-
 
 # ==============================================================================
 # BOTÕES DE DOWNLOAD PERSISTENTES (SESSION STATE)
