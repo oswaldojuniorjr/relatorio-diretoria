@@ -443,92 +443,180 @@ def gerar_plano_datas(m_ini, a_ini, m_fim, a_fim):
 # 4.1 REGRAS DE SELEÇÃO DE OPERADORA
 # ------------------------------------------------------------------------------
 
+def _operadora_confirmada_no_slicer(slicer_operadora, termo_busca):
+    """
+    Confere se o texto exibido no filtro 'Operadora' realmente corresponde
+    ao registro/nome buscado (e não permaneceu em 'Todos' ou 'Seleções múltiplas').
+    """
+    try:
+        rest = slicer_operadora.locator("div.slicer-restatement").first
+        if not rest.is_visible():
+            return False
+        txt = re.sub(r"\s+", " ", rest.inner_text() or "").strip().lower()
+        if not txt or txt in ("todos", "all", "seleções múltiplas", "selecoes multiplas"):
+            return False
+
+        # Compara dígitos (sem zeros à esquerda) se a busca for código ANS, ou substring textual
+        termo_limpo = termo_busca.strip().lower()
+        termo_dig = re.sub(r"\D", "", termo_limpo).lstrip("0")
+        txt_dig = re.sub(r"\D", "", txt).lstrip("0")
+        if termo_dig and termo_dig in txt_dig:
+            return True
+        return termo_limpo in txt
+    except Exception:
+        return False
+
 def regra_op_padrao_busca_texto(page, termo_busca, config):
-    """Abre o slicer 'Operadora', digita o registro/nome e seleciona o resultado."""
+    """
+    Abre o slicer 'Operadora', aguarda a caixa de pesquisa e o item filtrado aparecerem
+    de verdade no DOM (espera inteligente), clica e confere se o filtro aplicou.
+    """
     rapido = config.get("modo_rapido", False)
     titulo_slicer = config.get("titulo_slicer_operadora", "Operadora")
-    slicer_operadora = page.locator("div.slicer-container", has_text=re.compile(titulo_slicer, re.I)).first
-    if slicer_operadora.is_visible():
-        slicer_operadora.locator("div.slicer-dropdown-menu").first.click()
-    else:
-        page.locator("div.slicer-dropdown-menu").nth(0).click()
-    page.wait_for_timeout(600 if rapido else 1000)
+    termo_limpo = termo_busca.strip()
 
-    caixa_busca = page.locator("input.searchInput:visible").first
-    if caixa_busca.is_visible():
-        caixa_busca.click()
-        page.wait_for_timeout(150 if rapido else 200)
-        caixa_busca.fill("")
-        if rapido:
-            # Preenchimento instantâneo em modo rápido
-            caixa_busca.fill(termo_busca)
-        else:
-            caixa_busca.type(termo_busca, delay=40)
-    else:
-        page.keyboard.type(termo_busca, delay=20 if rapido else 40)
+    # Tenta até 2 vezes caso a CPU compartilhada da nuvem engasgue na 1ª tentativa
+    for tentativa in range(2):
+        slicer_operadora = page.locator("div.slicer-container", has_text=re.compile(titulo_slicer, re.I)).first
 
-    page.wait_for_timeout(1000 if rapido else 1500)
+        # Garante que o dropdown da operadora esteja visível antes de clicar
+        try:
+            if slicer_operadora.count() > 0:
+                slicer_operadora.wait_for(state="visible", timeout=8000)
+                dropdown = slicer_operadora.locator("div.slicer-dropdown-menu").first
+            else:
+                dropdown = page.locator("div.slicer-dropdown-menu").nth(0)
+                dropdown.wait_for(state="visible", timeout=8000)
+        except Exception:
+            page.wait_for_timeout(1500)
+            dropdown = page.locator("div.slicer-dropdown-menu").nth(0)
 
-    item_filtrado = page.locator("div.slicerItemContainer:visible", has_text=termo_busca).first
-    if item_filtrado.is_visible():
-        item_filtrado.click()
-    else:
-        page.keyboard.press("ArrowDown")
-        page.keyboard.press("Enter")
-    page.wait_for_timeout(300 if rapido else 500)
+        # Se já estiver selecionado corretamente de uma etapa anterior no mesmo painel, evita retrabalho
+        if slicer_operadora.count() > 0 and _operadora_confirmada_no_slicer(slicer_operadora, termo_limpo):
+            return
 
-    page.mouse.click(680, 25)
-    # Se há filtro de período logo em seguida no modo rápido, não precisa esperar renderizar 2x
-    espera_pos_op = 800 if (rapido and config.get("regra_periodo")) else 2500
-    page.wait_for_timeout(espera_pos_op)
+        dropdown.click()
+
+        # Espera inteligente: aguarda a caixa de busca ficar visível (sem depender de relógio fixo)
+        caixa_busca = page.locator("input.searchInput:visible").first
+        try:
+            caixa_busca.wait_for(state="visible", timeout=6000)
+            caixa_busca.click()
+            caixa_busca.fill("")
+            caixa_busca.fill(termo_limpo)
+        except Exception:
+            page.keyboard.type(termo_limpo, delay=30)
+
+        # Espera inteligente: aguarda o item contendo o registro/nome aparecer na lista filtrada
+        item_filtrado = page.locator("div.slicerItemContainer:visible", has_text=termo_limpo).first
+        clicou_item = False
+        try:
+            item_filtrado.wait_for(state="visible", timeout=8000)
+            page.wait_for_timeout(150)  # Pequena estabilização do DOM antes do clique
+            item_filtrado.click()
+            clicou_item = True
+        except Exception:
+            # Fallback controlado: só usa teclado se houver algum item visível diferente de 'Selecionar tudo'
+            itens_visiveis = page.locator("div.slicerItemContainer:visible")
+            if itens_visiveis.count() > 0:
+                primeiro_txt = (itens_visiveis.first.inner_text() or "").strip().lower()
+                if "selecionar tudo" not in primeiro_txt and "select all" not in primeiro_txt:
+                    itens_visiveis.first.click()
+                    clicou_item = True
+
+        page.wait_for_timeout(250 if rapido else 450)
+
+        # Fecha o popup clicando na área neutra superior
+        page.mouse.click(680, 25)
+        page.wait_for_timeout(600 if rapido else 1000)
+
+        # Conferência pós-clique: valida se o slicer realmente assumiu a operadora
+        if clicou_item and slicer_operadora.count() > 0 and _operadora_confirmada_no_slicer(slicer_operadora, termo_limpo):
+            espera_pos_op = 700 if (rapido and config.get("regra_periodo")) else 2200
+            page.wait_for_timeout(espera_pos_op)
+            return
+
+        # Se falhou na 1ª tentativa, aguarda 1s para o Power BI estabilizar antes da 2ª tentativa
+        if tentativa == 0:
+            page.wait_for_timeout(1200)
 
 def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
-
+    """
+    Regra específica do Painel 2 (DIOPE): abre a caixa 'Operadora', aguarda o botão
+    'Selecionar tudo' e o campo de pesquisa aparecerem no DOM, filtra a operadora,
+    marca o resultado e valida se o texto da caixa mudou de 'Todos'.
+    """
     # Se for código numérico com zeros à esquerda (ex: '005711'), converte para '5711'
     termo_painel2 = termo_busca.strip().lstrip("0") if termo_busca.strip().isdigit() else termo_busca.strip()
-    
-    # 1. Localiza o título 'Operadora' e clica 32px abaixo dele (dentro da caixa 'Todos')
-    titulo_op = page.get_by_text("Operadora", exact=True).locator("visible=true").first
-    box_titulo = titulo_op.bounding_box() if titulo_op.is_visible() else None
 
-    if box_titulo:
-        x_caixa = box_titulo["x"] + (box_titulo["width"] / 2)
-        y_caixa = box_titulo["y"] + box_titulo["height"] + 22
-        page.mouse.click(x_caixa, y_caixa)
-    else:
-        # Fallback por coordenada relativa na viewport 1366x768 (3º filtro da barra)
-        page.mouse.click(555, 195)
+    for tentativa in range(2):
+        # 1. Localiza o título 'Operadora' visível e abre o dropdown logo abaixo dele
+        titulo_op = page.get_by_text("Operadora", exact=True).locator("visible=true").first
+        try:
+            titulo_op.wait_for(state="visible", timeout=8000)
+        except Exception:
+            page.wait_for_timeout(1500)
 
-    page.wait_for_timeout(1500)
+        box_titulo = titulo_op.bounding_box() if titulo_op.is_visible() else None
+        if box_titulo:
+            x_caixa = box_titulo["x"] + (box_titulo["width"] / 2)
+            y_caixa = box_titulo["y"] + box_titulo["height"] + 22
+            page.mouse.click(x_caixa, y_caixa)
+        else:
+            # Fallback por coordenada relativa na viewport 1366x768 (3º filtro da barra)
+            page.mouse.click(555, 195)
 
-    # 2. Clica no texto 'Selecionar tudo' visível para desmarcar todas as operadoras
-    btn_sel_tudo = page.get_by_text(re.compile(r"^\s*(Selecionar tudo|Select all)\s*$", re.I)).locator("visible=true").first
-    if btn_sel_tudo.is_visible():
-        btn_sel_tudo.click()
-        page.wait_for_timeout(1500)
+        # 2. Aguarda o texto 'Selecionar tudo' ficar visível e clica para desmarcar tudo
+        btn_sel_tudo = page.get_by_text(
+            re.compile(r"^\s*(Selecionar tudo|Select all)\s*$", re.I)
+        ).locator("visible=true").first
+        try:
+            btn_sel_tudo.wait_for(state="visible", timeout=6000)
+            btn_sel_tudo.click()
+            page.wait_for_timeout(800)
+        except Exception:
+            page.wait_for_timeout(1000)
 
-    # 3. Clica no campo de pesquisa visível e digita o registro/nome da operadora
-    campo_pesquisa = page.locator("input[placeholder*='Pesquisar']:visible, input[placeholder*='Search']:visible, input.searchInput:visible").first
-    if campo_pesquisa.is_visible():
-        campo_pesquisa.click()
-        page.wait_for_timeout(200)
-        campo_pesquisa.fill("")
-        campo_pesquisa.press_sequentially(termo_painel2, delay=60)
-    else:
-        page.keyboard.press("Shift+Tab")
-        page.keyboard.type(termo_painel2, delay=60)
+        # 3. Aguarda o campo de pesquisa visível e preenche o registro/nome da operadora
+        campo_pesquisa = page.locator(
+            "input[placeholder*='Pesquisar']:visible, input[placeholder*='Search']:visible, input.searchInput:visible"
+        ).first
+        try:
+            campo_pesquisa.wait_for(state="visible", timeout=6000)
+            campo_pesquisa.click()
+            campo_pesquisa.fill("")
+            campo_pesquisa.fill(termo_painel2)
+        except Exception:
+            page.keyboard.press("Shift+Tab")
+            page.keyboard.type(termo_painel2, delay=40)
 
-    page.wait_for_timeout(1800)
+        # 4. Aguarda a lista filtrar o item desejado antes de marcar
+        item_op = page.locator("div.slicerItemContainer:visible", has_text=termo_painel2).first
+        try:
+            item_op.wait_for(state="visible", timeout=8000)
+            page.wait_for_timeout(150)
+            item_op.click()
+        except Exception:
+            # Fallback por teclado caso o visual do DIOPE use listbox customizado
+            page.wait_for_timeout(1200)
+            page.keyboard.press("ArrowDown")
+            page.wait_for_timeout(250)
+            page.keyboard.press("Space")
 
-    # 4. Usa o teclado (Seta para Baixo + Espaço) para marcar a operadora filtrada
-    page.keyboard.press("ArrowDown")
-    page.wait_for_timeout(300)
-    page.keyboard.press("Space")
-    page.wait_for_timeout(800)
+        page.wait_for_timeout(600)
 
-    # 5. Fecha o dropdown clicando na área neutra à esquerda e aguarda o gráfico atualizar
-    page.mouse.click(50, 250)
-    page.wait_for_timeout(3500)
+        # 5. Fecha o dropdown clicando na área neutra à esquerda
+        page.mouse.click(50, 250)
+        page.wait_for_timeout(2500)
+
+        # 6. Conferência pós-clique: verifica se o termo filtrado ficou visível na barra de filtros
+        confirmado = page.get_by_text(re.compile(re.escape(termo_painel2), re.I)).locator("visible=true").first
+        if confirmado.is_visible():
+            page.wait_for_timeout(1000)
+            return
+
+        if tentativa == 0:
+            page.wait_for_timeout(1200)
 
 
 REGRAS_OPERADORA = {
@@ -1093,8 +1181,18 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
     # Só recarrega o navegador se mudou de painel (URL diferente)
     if cfg["url"] != estado_nav["url_atual"]:
         page.goto(cfg["url"], timeout=60000)
-        # Espera fixa calibrada sem wait_for extra (evita sobrecarga na CPU compartilhada)
-        page.wait_for_timeout(4200 if rapido else 6000)
+
+        # Espera inteligente: aguarda o primeiro filtro/slicer ou visual do Power BI
+        # ficar visível na tela (com teto de 15s) antes de iniciar a navegação/filtros
+        try:
+            page.locator("div.slicer-dropdown-menu, div.visualContainer").first.wait_for(
+                state="visible", timeout=15000
+            )
+            page.wait_for_timeout(1200 if rapido else 2000)
+        except Exception:
+            # Fallback seguro caso a CPU da nuvem oscile na carga inicial
+            page.wait_for_timeout(4500 if rapido else 6000)
+
         estado_nav["url_atual"] = cfg["url"]
         estado_nav["pagina_atual"] = 1
 
