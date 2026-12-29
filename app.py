@@ -19,6 +19,7 @@ import zipfile  # Permite abrir e extrair arquivos .zip diretamente em memória
 import numpy as np  # Auxilia no posicionamento das barras agrupadas no gráfico
 import unicodedata  # Normaliza acentos para comparações seguras de texto (ex: NÚCLEO -> NUCLEO)
 import gc  # Libera memória RAM explicitamente após processar bases pesadas
+import time  # Mede o tempo total de execução com alta precisão
 
 
 # Desativa magic commands para impedir qualquer exibição acidental de "None" na interface
@@ -493,7 +494,7 @@ def regra_op_padrao_busca_texto(page, termo_busca, config):
 
         # Se já estiver selecionado corretamente de uma etapa anterior no mesmo painel, evita retrabalho
         if slicer_operadora.count() > 0 and _operadora_confirmada_no_slicer(slicer_operadora, termo_limpo):
-            return
+            return True
 
         dropdown.click()
 
@@ -534,11 +535,15 @@ def regra_op_padrao_busca_texto(page, termo_busca, config):
         if clicou_item and slicer_operadora.count() > 0 and _operadora_confirmada_no_slicer(slicer_operadora, termo_limpo):
             espera_pos_op = 700 if (rapido and config.get("regra_periodo")) else 2200
             page.wait_for_timeout(espera_pos_op)
-            return
+            return True
 
         # Se falhou na 1ª tentativa, aguarda 1s para o Power BI estabilizar antes da 2ª tentativa
         if tentativa == 0:
             page.wait_for_timeout(1200)
+
+    # Se já estava selecionada antes do loop (retorno antecipado no topo), também retorna True
+    return False
+
 
 def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
     """
@@ -613,11 +618,12 @@ def regra_op_desmarcar_tudo_e_buscar(page, termo_busca, config):
         confirmado = page.get_by_text(re.compile(re.escape(termo_painel2), re.I)).locator("visible=true").first
         if confirmado.is_visible():
             page.wait_for_timeout(1000)
-            return
+            return True
 
         if tentativa == 0:
             page.wait_for_timeout(1200)
 
+    return False
 
 REGRAS_OPERADORA = {
     "padrao_busca_texto": regra_op_padrao_busca_texto,
@@ -1200,10 +1206,9 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
     ir_para_pagina_pbi(page, estado_nav["pagina_atual"], cfg["pagina"], rapido=rapido)
     estado_nav["pagina_atual"] = cfg["pagina"]
 
-    # 1. Aplica regra de Operadora
+    # 1. Aplica regra de Operadora e guarda o resultado da validação (True/False)
     fn_op = REGRAS_OPERADORA.get(cfg.get("regra_operadora", "padrao_busca_texto"))
-    if fn_op:
-        fn_op(page, termo_op, cfg)
+    op_validada = bool(fn_op(page, termo_op, cfg)) if fn_op else True
 
     # 2. Aplica regra de Período (apenas se a página possuir filtro de período configurado)
     regra_per_nome = cfg.get("regra_periodo")
@@ -1246,13 +1251,15 @@ def executar_motor_powerbi(page, item, termo_op, plano_datas, usar_padrao, pasta
             "conteudo": caminho_img,
             "fontes_links": [(rotulo_pbi, url_pbi)] if url_pbi else [],  # Link curto clicável
             "resumo_tela": capturar_texto_powerbi(page) if "capturar_texto_powerbi" in globals() else [],
-             "dados_exec": capturar_dados_executivo_powerbi(page, item["id"]),  # Dados estruturados p/ Executivo
+            "dados_exec": capturar_dados_executivo_powerbi(page, item["id"]),  # Dados estruturados p/ Executivo
+            "operadora_validada": op_validada,  # Selo de confirmação do filtro da operadora
         }
     ]
     
     # 6. Executa capturas adicionais configuradas para esta página (ex: Print 2 da Pág. 6)
     for cap_extra in cfg.get("capturas_extras", []):
         res_extra = executar_captura_extra_pbi(page, cap_extra, item, termo_op, periodo_lido, pasta_temp)
+        res_extra["operadora_validada"] = op_validada  # Herda o status de validação da página
         resultados.append(res_extra)
 
     return resultados
@@ -3506,11 +3513,13 @@ MAPA_EXECUTIVO = {
 }
 
 class PDFExecutivoDiretoria(FPDF):
-    """PDF executivo A4 Retrato em Azul Petróleo com 4 cartões de síntese por página."""
-    def __init__(self, operadora_txt, periodo_txt):
+    """PDF executivo A4 Retrato em Azul Petróleo com rodapé de validação cruzada."""
+    def __init__(self, operadora_txt, periodo_txt, codigo_op, dados_validados=True):
         super().__init__(orientation="P", unit="mm", format="A4")
         self.operadora_txt = limpar_texto_pdf(operadora_txt)
         self.periodo_txt = limpar_texto_pdf(periodo_txt)
+        self.codigo_op = limpar_texto_pdf(codigo_op)
+        self.dados_validados = bool(dados_validados)
         self.data_emissao = datetime.now().strftime("%d/%m/%Y")
         self.alias_nb_pages()
 
@@ -3524,7 +3533,7 @@ class PDFExecutivoDiretoria(FPDF):
         self.set_text_color(255, 255, 255)
         self.cell(176, 6.5, "Relatorio Executivo - Sintese de Indicadores ANS", ln=True)
 
-        # Linha 1 de metadados: Operadora Selecionada (código + razão social quando capturada)
+        # Linha 1 de metadados: Operadora Selecionada
         self.set_xy(17, 20.5)
         self.set_font("Arial", "B", 8.0)
         self.set_text_color(230, 242, 246)
@@ -3543,14 +3552,32 @@ class PDFExecutivoDiretoria(FPDF):
         self.set_y(38)
 
     def footer(self):
-        # Rodapé institucional limpo (sem links externos)
+        # Rodapé institucional com carimbo de validação cruzada ou alerta de inconsistência
         self.set_y(-13)
         self.set_draw_color(*COR_EXEC_BORDA)
         self.line(12, self.get_y(), 198, self.get_y())
-        self.set_font("Arial", "", 7.5)
+
+        if self.dados_validados:
+            self.set_font("Arial", "", 7.3)
+            self.set_text_color(*COR_EXEC_TEXTO_SUAVE)
+            texto_rodape = (
+                f"Relatorio Executivo ANS | Dados Validados (Operadora {self.codigo_op}) | "
+                f"Emitido em {self.data_emissao}"
+            )
+        else:
+            # Destaque em vermelho institucional caso algum painel não tenha confirmado a operadora
+            self.set_font("Arial", "B", 7.3)
+            self.set_text_color(180, 35, 24)
+            texto_rodape = (
+                f"Dados Inconsistentes | Favor RODAR NOVAMENTE | Ignore este Relatorio | "
+                f"Emitido em {self.data_emissao}"
+            )
+
+        self.cell(154, 7, limpar_texto_pdf(texto_rodape))
+        self.set_font("Arial", "", 7.3)
         self.set_text_color(*COR_EXEC_TEXTO_SUAVE)
-        self.cell(145, 7, f"Relatorio Executivo ANS | Emitido em {self.data_emissao}")
-        self.cell(41, 7, f"Pagina {self.page_no()} de {{nb}}", align="R")
+        self.cell(32, 7, f"Pagina {self.page_no()} de {{nb}}", align="R")
+
 
 def _normalizar_chave_exec(texto):
     """Remove acentos e padroniza texto em minúsculas para matching seguro de rótulos."""
@@ -3854,19 +3881,29 @@ def desenhar_cartao_executivo(pdf, item_exec, y_top, altura_card):
             pdf.set_text_color(*COR_EXEC_TEXTO_ESC)
             pdf.cell(w_col - 2.0, 4.6, val_txt[:85])
 
-
 def gerar_pdf_executivo_diretoria(resultados_finais, termo_op, periodo_str):
     """
     Gera o Relatório Executivo A4 Retrato em Azul Petróleo com 5 cartões por página
-    (20% da altura útil cada), sem caixa de escopo final.
+    e valida se todos os blocos coletados pertencem à operadora selecionada.
     """
+    # Verifica consistência cruzada em todos os blocos coletados (Completo e Executivo)
+    todos_validados = all(
+        b.get("operadora_validada", True)
+        for b in resultados_finais
+        if isinstance(b, dict)
+    )
+
     operadora_completa, itens_exec = extrair_itens_executivo(resultados_finais, termo_op)
-    pdf_exec = PDFExecutivoDiretoria(operadora_txt=operadora_completa, periodo_txt=periodo_str)
+    pdf_exec = PDFExecutivoDiretoria(
+        operadora_txt=operadora_completa,
+        periodo_txt=periodo_str,
+        codigo_op=termo_op,
+        dados_validados=todos_validados,
+    )
     pdf_exec.set_auto_page_break(auto=False)
     pdf_exec.add_page()
 
-    # Área útil vertical da página A4 Retrato: de y = 38 mm até y = 278 mm (240 mm)
-    # 5 cartões de 44 mm + espaçamento de 3.2 mm = 232.8 mm (20% por cartão, exatamente 5 por folha)
+    # Área útil vertical da página A4 Retrato: 5 cartões de 44 mm + gap de 3.2 mm
     cartoes_por_pagina = 5
     altura_card = 44.0
     gap_card = 3.2
@@ -3881,7 +3918,6 @@ def gerar_pdf_executivo_diretoria(resultados_finais, termo_op, periodo_str):
 
     saida_exec = pdf_exec.output()
     return bytes(saida_exec) if isinstance(saida_exec, (bytes, bytearray)) else saida_exec.encode("latin-1")
-
 
 
 # ==============================================================================
@@ -4063,6 +4099,18 @@ def _executar_orquestracao_bloco7(
 
         return pdf_bytes, pdf_exec_bytes
 
+def _formatar_tempo_execucao(segundos_totais):
+    """Formata a duração em texto amigável (ex: '4 minutos e 12 segundos' ou '48 segundos')."""
+    total_seg = max(1, int(round(segundos_totais)))
+    mins, segs = divmod(total_seg, 60)
+
+    partes = []
+    if mins > 0:
+        partes.append(f"{mins} {'minuto' if mins == 1 else 'minutos'}")
+    if segs > 0 or not partes:
+        partes.append(f"{segs} {'segundo' if segs == 1 else 'segundos'}")
+    return " e ".join(partes)
+
 
 if st.button("Gerar Relatório", type="primary"):
     if not registro.strip():
@@ -4070,6 +4118,7 @@ if st.button("Gerar Relatório", type="primary"):
     elif not itens_selecionados:
         st.warning("Selecione pelo menos um bloco para compor o relatório.")
     else:
+        inicio_execucao = time.perf_counter()  # Marca o início exato da geração
         termo = registro.strip()
         plano_datas = gerar_plano_datas(mes_ini, ano_ini, mes_fim, ano_fim)
 
@@ -4091,20 +4140,24 @@ if st.button("Gerar Relatório", type="primary"):
                 barra_progresso=barra_progresso,
             )
 
+            duracao_txt = _formatar_tempo_execucao(time.perf_counter() - inicio_execucao)
+
             st.session_state["relatorios_prontos"] = {
                 "termo": termo.replace(" ", "_"),
                 "pdf_completo": pdf_bytes,
                 "pdf_executivo": pdf_exec_bytes,
+                "tempo_execucao": duracao_txt,  # Salva para manter visível após reruns
             }
 
             barra_progresso.limpar()
-            st.success("Relatório(s) pronto(s) para download!")
+            st.success(f"Relatório(s) pronto(s) para download! (Tempo de execução: {duracao_txt})")
 
         except Exception as e:
             import traceback
             barra_progresso.limpar()
             st.error(f"Erro durante a geração do relatório: {e}")
             st.code(traceback.format_exc())
+
 
 # ==============================================================================
 # BOTÕES DE DOWNLOAD PERSISTENTES (SESSION STATE)
